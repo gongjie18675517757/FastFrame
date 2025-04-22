@@ -16,17 +16,17 @@
       :position-y="y" 
       
     >
-      <DatePicker :value="value" @input="handleInput"/>
+      <v-date-picker :value="value" @input="handleInput"/>
     </v-menu>
   </div>
 </template>
 
 <script>
-import DatePicker from "v-calendar/lib/components/date-picker.umd";
+ 
 export default {
   name:'v-date-input',
   components: {
-    DatePicker,
+      
   },
   props: {
     value: String,
@@ -80,7 +80,10 @@ export default {
       this.menuVisible = true;
     },
     handleInput(v){
-      console.log(v,typeof(v));
+      this.$emit('input',v)
+      this.$emit('change',v)
+
+       this.menuVisible = false;
     }
   },
 };

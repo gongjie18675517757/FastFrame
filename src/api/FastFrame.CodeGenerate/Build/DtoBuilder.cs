@@ -261,7 +261,7 @@ namespace FastFrame.CodeGenerate.Build
                 yield return new AttrInfo()
                 {
                     Name = "ReadOnly",
-                    Parameters = new string[] { $"ReadOnlyMark.{readOnlyAttribute.ReadOnlyMark.ToString()}" }
+                    Parameters = new string[] { $"ReadOnlyMark.{readOnlyAttribute.ReadOnlyMark}" }
                 };
             }
 

@@ -74,7 +74,7 @@ namespace FastFrame.CodeGenerate
                 var obj = constructorInfo.Invoke(new object[] { rootPath, baseType });
                 var builder = (IBaseCodeBuilder)obj;
 
-                RunWrite(builder, new string[] { typeName }, v => Console.WriteLine(Path.GetFullPath(v.TargetPath)));
+                RunWrite(builder, [typeName], v => Console.WriteLine(Path.GetFullPath(v.TargetPath)));
             }
 
             goto START;

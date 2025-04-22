@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "@babel/polyfill": "^7.12.1",
-    "@logicflow/core": "^1.2.1",
+    "@logicflow/core": "^2.0.11",
+    "@logicflow/extension": "^2.0.15",
     "@mdi/font": "^5.9.55",
     "@microsoft/signalr": "^3.1.28",
     "axios": "^0.19.2",

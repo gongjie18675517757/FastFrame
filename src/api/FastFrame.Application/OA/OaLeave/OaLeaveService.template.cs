@@ -49,7 +49,7 @@ namespace FastFrame.Application.OA
 							EndTimeOnly = _oaLeave.EndTimeOnly,
 							BeginDays = _oaLeave.BeginDays,
 							EndDays = _oaLeave.EndDays,
-							Days = _oaLeave.Days,
+							//Days = _oaLeave.Days,
 							Reasons = _oaLeave.Reasons,
 							FlowStatus = _oaLeave.FlowStatus,
 							Id = _oaLeave.Id,

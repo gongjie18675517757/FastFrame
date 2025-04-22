@@ -2157,24 +2157,44 @@
             工作代理人 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.DateTimeRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.BeginDateTime">
             <summary>
-            请假日期时间 
+            请假日期起 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.DateRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.EndDateTime">
+            <summary>
+            请假日期止 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.DateTime">
             <summary>
             请假日期 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.TimeRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.BeginTimeOnly">
+            <summary>
+            请假日期起 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.EndTimeOnly">
+            <summary>
+            请假日期止 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.TimeOnly">
             <summary>
             请假日期 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.DaysRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.BeginDays">
             <summary>
-            请假天数 
+            请假天数起 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.EndDays">
+            <summary>
+            请假天数止 
             </summary>
         </member>
         <member name="P:FastFrame.Application.OA.OaLeaveDto.Days">

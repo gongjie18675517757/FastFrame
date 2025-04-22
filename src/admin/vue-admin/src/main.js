@@ -13,11 +13,18 @@ import '@mdi/font/css/materialdesignicons.css'
 import 'material-design-icons-iconfont/dist/material-design-icons.css'
 import colors from "vuetify/es5/util/colors";
 
+import VCalendar from 'v-calendar';
+Vue.use(VCalendar, {
+     
+});
+
 // import 'roboto-fontface/css/roboto/roboto-fontface.css'
 
 import {
   eventBus,
 } from './utils';
+
+import   './directive'
 
 
 Vue.prototype.$eventBus = eventBus
@@ -118,4 +125,6 @@ new Vue({
  * 部门的人员管理改为多次请求模式,
  * EF引入复杂模式
  * 数据隔离策略
+ * 定时任务管理
+ * 表单格式可以调整
  */

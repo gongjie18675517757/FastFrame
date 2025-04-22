@@ -4,8 +4,7 @@
 		<TargetFramework>net8.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<EnablePreviewFeatures>true</EnablePreviewFeatures>
-		<LangVersion>preview</LangVersion>
-		
+		<LangVersion>preview</LangVersion> 
 	 
 		<IsPackable>false</IsPackable>
 		 

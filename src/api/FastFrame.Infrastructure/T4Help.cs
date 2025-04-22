@@ -76,7 +76,7 @@ namespace FastFrame.Infrastructure
         /// <returns></returns>
         public static string GenerateNameSpace(Type type, string template)
         {
-            var nameSpace = string.Join(".", type.Namespace.Split(new char[] { '.' }).Skip(2));
+            var nameSpace = string.Join(".", type.Namespace.Split(['.']).Skip(2));
             if (template.IsNullOrWhiteSpace())
                 return nameSpace;
             return string.Format(template, nameSpace);

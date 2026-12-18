@@ -27,9 +27,7 @@
       </v-treeview>
     </v-col>
 
-    <v-divider vertical></v-divider>
-
-    <v-col class="d-flex text-center">
+    <v-col class="d-flex text-center tree-split">
       <div
         class="v-table v-table--density-compact v-table--fixed-header v-theme--light"
         style="width: 100%"
@@ -154,4 +152,7 @@ export default {
 </script>
 
 <style>
+.tree-split {
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
 </style>

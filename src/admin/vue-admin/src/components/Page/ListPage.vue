@@ -99,10 +99,9 @@
               <v-col cols="2" style="padding: 0px" v-if="treeComponent">
                 <component :is="treeComponent" :height="tableHeight" />
               </v-col>
-              <v-divider vertical v-if="treeComponent"></v-divider>
               <v-col
                 :cols="treeComponent ? 10 : null"
-                class="d-flex text-center"
+                :class="['d-flex', 'text-center', { 'tree-split': treeComponent }]"
                 style="padding: 0px; padding-left: 5px"
               >
                 <v-scroll-y-transition mode="out-in">
@@ -256,5 +255,9 @@ export default {
 
 .selection {
   background: #eee;
+}
+
+.tree-split {
+  border-left: 1px solid unquote("rgba(var(--v-border-color), var(--v-border-opacity))");
 }
 </style>

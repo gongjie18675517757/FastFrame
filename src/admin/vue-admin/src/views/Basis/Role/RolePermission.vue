@@ -6,11 +6,12 @@
     </v-toolbar>
     <v-divider></v-divider>
     <v-card-text>
-      <v-tabs height="35px">
+      <v-tabs v-model="tab" height="35px">
         <v-tab>模块视图</v-tab>
         <v-tab>菜单视图</v-tab>
+      </v-tabs>
 
-        <v-tabs-window>
+      <v-tabs-window v-model="tab">
         <v-tabs-window-item>
           <ModuleViewVue
             :value="value"
@@ -31,8 +32,7 @@
             "
           />
         </v-tabs-window-item>
-        </v-tabs-window>
-      </v-tabs>
+      </v-tabs-window>
     </v-card-text>
   </v-card>
 </template>
@@ -42,6 +42,11 @@ import MenuViewVue from "./MenuView.vue";
 import ModuleViewVue from "./ModuleView.vue";
 
 export default {
+  data() {
+    return {
+      tab: 0,
+    };
+  },
   props: {
     title: String,
     value: Array,

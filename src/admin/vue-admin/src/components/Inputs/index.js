@@ -446,7 +446,10 @@ export default {
 
 
     if (props.Name && !props.Name.endsWith("Id")) {
-      window.console.error(context);
+      window.console.error(
+        `未匹配到输入组件：${props.Name}（Type: ${props.Type}）`,
+        { props: childProps }
+      );
     }
   },
 };

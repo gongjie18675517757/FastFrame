@@ -345,6 +345,20 @@ index 65004b0..0bbf9a2 100644
    },
    css: {
      preprocessorOptions: {
+diff --git a/src/api/FastFrame.Application/Account/AccountService.cs b/src/api/FastFrame.Application/Account/AccountService.cs
+index e88110d..667eb39 100644
+--- a/src/api/FastFrame.Application/Account/AccountService.cs
++++ b/src/api/FastFrame.Application/Account/AccountService.cs
+@@ -72,7 +72,8 @@ namespace FastFrame.Application.Account
+                 input.Email,
+                 input.HandIcon_Id,
+             }.MapSet(user);
+-            if (input.Password != user.Password)
++            /*未传密码时不能进入重置分支，否则会把口令重置为空口令哈希*/
++            if (!string.IsNullOrEmpty(input.Password) && input.Password != user.Password)
+             {
+                 user.Password = input.Password;
+                 user.GeneratePassword();
 diff --git a/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs b/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs
 index 37c8685..91c406f 100644
 --- a/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs
@@ -384,7 +398,7 @@ index 47f31fb..53b377a 100644
                  }
  
 diff --git a/src/api/FastFrame.Application/Base/BaseService.cs b/src/api/FastFrame.Application/Base/BaseService.cs
-index 9748a2d..d81a44b 100644
+index 9748a2d..4e76ca0 100644
 --- a/src/api/FastFrame.Application/Base/BaseService.cs
 +++ b/src/api/FastFrame.Application/Base/BaseService.cs
 @@ -154,6 +154,9 @@ namespace FastFrame.Application
@@ -397,8 +411,40 @@ index 9748a2d..d81a44b 100644
              var list = query
                 .Where(v => kw == null || v.Value.Contains(kw))
                 .OrderByDescending(v => v.Value)
+@@ -366,6 +369,20 @@ namespace FastFrame.Application
+         protected virtual Task OnBeforeUpdate(TEntity before, TDto after)
+             => Task.CompletedTask;
+ 
++        /// <summary>
++        /// 映射后处理(入参已写入实体)
++        /// </summary>
++        /// <remarks>
++        /// 映射会无条件覆盖同类型属性，入参为空的字段会把库中原值冲掉；
++        /// 需要保留原值的字段由子类在此用 <paramref name="prev"/> 恢复
++        /// </remarks>
++        /// <param name="entity">已映射的实体</param>
++        /// <param name="prev">映射前的实体快照</param>
++        /// <param name="input">入参</param>
++        protected virtual void OnAfterUpdateMap(TEntity entity, TEntity prev, TDto input)
++        {
++        }
++
+         /// <summary>
+         /// 更新
+         /// </summary>  
+@@ -385,6 +402,10 @@ namespace FastFrame.Application
+             }
+ 
+             input.MapSet(entity);
++
++            /*入参的空值会把库中原值覆盖掉，子类可在此恢复不允许被覆盖的字段*/
++            OnAfterUpdateMap(entity, prev, input);
++
+             await OnUpdateing(input, entity);
+ 
+             await repository.UpdateAsync(entity);
 diff --git a/src/api/FastFrame.Application/Basis/User/UserService.cs b/src/api/FastFrame.Application/Basis/User/UserService.cs
-index 1ff8706..ee6c0cf 100644
+index 1ff8706..6f6f31a 100644
 --- a/src/api/FastFrame.Application/Basis/User/UserService.cs
 +++ b/src/api/FastFrame.Application/Basis/User/UserService.cs
 @@ -79,6 +79,8 @@ namespace FastFrame.Application.Basis
@@ -430,11 +476,30 @@ index 1ff8706..ee6c0cf 100644
          protected override Task OnBeforeUpdate(User before, UserDto after)
          {
 -            if (before.Password != after.Password)
-+            /*出口已置空密码，只有客户端显式传入新密码时才重置，避免编辑用户时把密码改成非法值*/
++            /*出口已置空密码，只有客户端显式传入新密码时才重置*/
 +            if (!string.IsNullOrEmpty(after.Password) && before.Password != after.Password)
              {
                  before.Password = after.Password;
                  before.GeneratePassword();
+@@ -109,6 +122,18 @@ namespace FastFrame.Application.Basis
+             return base.OnBeforeUpdate(before, after);
+         }
+ 
++        protected override void OnAfterUpdateMap(User entity, User prev, UserDto input)
++        {
++            base.OnAfterUpdateMap(entity, prev, input);
++
++            /*映射会无条件覆盖同类型属性：未传密码( null/空串 )时用库中原值回写，避免口令被清空*/
++            if (string.IsNullOrEmpty(input.Password))
++            {
++                entity.Password = prev.Password;
++                input.Password = null;
++            }
++        }
++
+         protected override IQueryable<UserDto> GetListQueryableing(IQueryable<UserDto> query, IPagination<UserDto> pageInfo)
+         {
+             query = base.GetListQueryableing(query, pageInfo);
 diff --git a/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs b/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs
 index 5fd3e20..8ea7a32 100644
 --- a/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs

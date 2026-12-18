@@ -6,9 +6,9 @@
 | --- | --- |
 | 起点 | 团队仓库 `FastFrame`，`acb2db2c` + `final-upgrade.patch`（121 文件） |
 | 升级后基线提交 | `5a2bc3e` `chore: apply final-upgrade.patch (upgrade baseline)` |
-| 最终提交 | `4d1a665` `fix(batch-8): 前端包体与图标方案 [P1-26]` |
+| 最终提交 | `4d2cea9` `fix(regression-1): P1-03 口令守卫在映射阶段被覆盖 [P1-03]`（含 B1–B8 与回归返工） |
 | 本地分支 | `trae/lowrisk-impl`（未推送远端、未建 PR、无 detached HEAD） |
-| 累积补丁 | `optimizations.patch`（`git diff 5a2bc3e..4d1a665`，35 文件 / 1422 行） |
+| 累积补丁 | `optimizations.patch`（`git diff 5a2bc3e..4d2cea9`，36 文件 / 1487 行） |
 | 实施单元 | 21 条 + P1-20「导出行数上限」子项 = 22 个，全部落地 |
 | 禁止项 | `Migrations/**` 零改动；未执行任何 EF 命令或 DDL；`bin/obj/node_modules/dist/public/libs/wwwroot/lib` 零改动；补丁内无私钥内容 |
 
@@ -103,6 +103,17 @@
  5 files changed, 13 insertions(+), 12 deletions(-)
 ```
 
+### 回归返工 `4d2cea9` fix(regression-1): P1-03 口令守卫在映射阶段被覆盖 [P1-03]
+
+```
+ src/api/FastFrame.Application/Account/AccountService.cs      |  3 ++-
+ src/api/FastFrame.Application/Base/BaseService.cs            | 18 ++++++++++++++++++
+ src/api/FastFrame.Application/Basis/User/UserService.cs      | 14 +++++++++++++-
+ 3 files changed, 33 insertions(+), 2 deletions(-)
+```
+
+详见第 8 节「回归返工」。
+
 ---
 
 ## 2. 逐条验收标准完成情况
@@ -157,7 +168,7 @@
 
 | 条目 | 改动 | 验收标准 | 结果 |
 | --- | --- | --- | --- |
-| P1-03 | `OnGeting`/`OnGetListing` 出口统一 `ClearSensitive(dto)` 置 `Password = null`；`OnBeforeUpdate` 守卫改为 `!string.IsNullOrEmpty(after.Password) && before.Password != after.Password`；`UserDto.Password` 字段保留 | 详情/列表 `Password` 为 null；编辑用户（不改密码）后原密码可登录；`AccountTest` 可编译 | ✅ 字段未删、构建通过、测试基线不变；🟡 编辑后登录手测 |
+| P1-03 | `OnGeting`/`OnGetListing` 出口统一 `ClearSensitive(dto)` 置 `Password = null`；`OnBeforeUpdate` 守卫改为 `!string.IsNullOrEmpty(after.Password) && before.Password != after.Password`；`UserDto.Password` 字段保留。**回归返工后追加**：`BaseService` 新增映射后钩子 `OnAfterUpdateMap(entity, prev, input)`（默认 no-op），`UserService` 覆写它，在 `input.MapSet(entity)` 之后用映射前快照 `prev` 回写口令；`AccountService.UpdateUserInfo` 的重置分支同样加 `!string.IsNullOrEmpty` 守卫 | 详情/列表 `Password` 为 null；编辑用户（不改密码）后原密码可登录；用户中心保存不改密码不重置口令；`AccountTest` 可编译 | ✅ 字段未删、构建通过、测试基线不变；✅ 仓库外验证程序实证 null/空串入参下口令保持原值（见 8.3）；🟡 编辑后登录/用户中心保存需联调手测 |
 | P1-09 | 删除 `MakePassword`；`Get(int count)` 改 `Math.Clamp(count, 1, 100)`；`ModuleStruts` 保持原语义；`GetPublicKey` 保留 | `grep MakePassword src/api` = 0；`count=100000` 最多 100 条；`GetPublicKey` 仍 200 | ✅ 命中 0；🟡 接口手测 |
 
 ### B7
@@ -182,11 +193,12 @@
 | --- | --- | --- |
 | 升级后基线 `5a2bc3e` | 0 错误 0 警告 | 0 错误 0 警告 |
 | B1–B8 每批 | 0 错误 0 警告 | 0 错误 0 警告 |
+| 回归返工 `4d2cea9` 后（全量复跑） | 0 错误 0 警告 | 0 错误 0 警告 |
 | 补丁验证树（干净克隆 + 两个补丁） | 0 错误 0 警告 | 0 错误 0 警告 |
 
 ### 3.2 MSTest（每批均跑，Debug，trx 逐批留档）
 
-每批结果均为 **Total 17 / Passed 8 / Failed 9**，失败用例集合与基线完全一致（无新增、无不再失败）：
+每批结果均为 **Total 17 / Passed 8 / Failed 9**（含回归返工后按原命令全量复跑，trx：`/tmp/ff-mstest-fix1.trx`），失败用例集合与基线完全一致（无新增、无不再失败）：
 
 1. `TestCRUD (user1)`
 2. `TestCRUD (user2)`
@@ -230,14 +242,14 @@
 | `grep request.Query.TryGetValue(ConstValuePool.Token_Name` | 0 |
 | `grep MakePassword src/api` | 0 |
 | `grep MapHangfireDashboard()` | 1 —— 仅命中 `Program.cs` 末尾**改造前既有**的注释块 `//    endpoints.MapHangfireDashboard();`，生效调用已改为带授权的 `app.MapHangfireDashboard("/hangfire", ...)` |
-| 补丁内容 | 35 文件；`Migrations` 0；`public/libs`、`wwwroot/lib` 0；`bin/obj/dist` 0（唯一 "dist" 命中是 `main.js` 里被删除的 `material-design-icons-iconfont/dist/...` 引入行）；`BEGIN PRIVATE KEY` 0 |
+| 补丁内容 | 36 文件；`Migrations` 0；`public/libs`、`wwwroot/lib` 0；`bin/obj/dist` 0（唯一 "dist" 命中是 `main.js` 里被删除的 `material-design-icons-iconfont/dist/...` 引入行）；`BEGIN PRIVATE KEY` 0 |
 
 ### 3.5 补丁可应用性验证
 
 ```text
 干净克隆 → git checkout acb2db2c → git apply final-upgrade.patch        → UPGRADE_OK
                                    → git apply optimizations.patch      → OPT_OK
-提交后与最终提交树比对：git diff --stat 4d1a665 HEAD                    → 空（完全一致）
+提交后与最终提交树比对：git diff --stat 4d2cea9 HEAD                    → 空（完全一致）
 Migrations 差异：0
 验证树内 Debug/Release 构建 → 0 错误 0 警告；MSTest → 17/8/9，失败集合一致
 ```
@@ -269,7 +281,7 @@ Migrations 差异：0
 16. **P1-14 长文本列类型**：≥4000 长度属性改为 `longtext`（原先错误地改列名为 `nvarchar(max)`）。当前无实体命中，**模型无变化，本次不需要新迁移**；若历史库中已被写成 `nvarchar(max)` 列名，需业务方另行评估 DDL。
 17. **P1-17 自动编号（关键，业务可见）**：树形实体序列键由"根=`<模块>:`、子=`<模块>`"改为"根=`<模块>`、子=`<模块>:<父编码>`"，**新序列从 0 起，可能与历史单据编号重号**。`⚠️ 未获业务确认不得上生产`，上线前需在有数据副本的测试库输出「父节点/旧编号/新编号」对照表。
 18. **P1-21 未获锁改为报错**：树编码重算（`CalcTreeCodeAsync`/`ReCalcTreeCodeAsync`）并发时由"静默无操作"变为 400 `操作正在进行中，请稍后重试`，批量导入/树维护脚本需回归。
-19. **P1-03 口令出口置空**：用户详情/列表不再返回 `Password`；已加 `OnBeforeUpdate` 守卫，编辑用户不改密码不会重置口令（这是本批最易回归点）。
+19. **P1-03 口令出口置空（回归返工后已补全）**：用户详情/列表不再返回 `Password`；编辑用户不改密码时，`OnBeforeUpdate` 不会重置口令，且 `BaseService.UpdateAsync` 在 `input.MapSet(entity)` 之后调用 `OnAfterUpdateMap` 用库中原值回写口令，**null/空串入参都不会清空口令**；用户中心保存（`AccountService.UpdateUserInfo`）同样不再因空密码进入重置分支。原实现只加了 `OnBeforeUpdate` 守卫，未覆盖映射阶段覆盖问题，已在第 8 节说明。
 20. **P1-09 公开 API 删除**：`GET /api/Common/MakePassword/{pwd}` 不存在（404），仓库外集成需提前通知；`/api/Common/Get?count=` 最多返回 100 条。
 21. **P1-25 XSS 清洗**：通知/消息/富文本/确认框统一走 DOMPurify，`script`、`style` 标签与内联 `style` 属性被剥离；纯展示不受影响，若业务依赖内联样式排版会丢样式。
 22. **P1-26 前端分包**：`dist/static` 由 1 个大包拆成 `vue/vuetify/logicflow/vendor`，需确认部署侧未按固定文件名缓存；仅保留 mdi 一套图标字体（`Setting.vue` 的勾选图标已改 `mdi-check`）。
@@ -320,7 +332,7 @@ cd src/admin/vue-admin && npm install    # 让 lock 与本补丁一致
 | B3 | 登录→刷新→登出→再访问受保护接口；HTTP 下 Cookie `SameSite=Lax`、HTTPS 下 `Secure`；未登录 Hub 连接被断开；确认框/选择框仍工作 |
 | B4 | 多列排序、各筛选面板；`SortName=NotExist`；`Compare=);DROP` → 400；`PageSize=100000` → ≤200 |
 | B5 | 启动无迁移、日志有 pending；树形单据新旧编号对照表（**上生产前必须**）；并发树重算第二个请求 400 |
-| B6 | 用户详情/列表无 `Password`；编辑用户不改密码后原密码可登录 |
+| B6 | 用户详情/列表无 `Password`；管理员编辑用户（不改密码，且请求体 `Password` 为 `null` 与空串两种）后原密码仍可登录；用户中心保存（不改密码）不重置口令、不误踢 token |
 | B7 | 通知/消息写入 `<img src=x onerror=alert(1)>` 不弹窗；富文本含表格/图片显示正常 |
 | B8 | 登录页、列表页、流程设计器、富文本、通知中心渲染与图标；Network 只请求 mdi 字体 |
 
@@ -347,6 +359,92 @@ cd src/admin/vue-admin && npm install    # 让 lock 与本补丁一致
 
 | 文件 | 说明 |
 | --- | --- |
-| `optimizations.patch` | 升级后基线 `5a2bc3e` → 最终 `4d1a665` 的累积 diff（35 文件），可叠加在 `acb2db2c + final-upgrade.patch` 之上 |
+| `optimizations.patch` | 升级后基线 `5a2bc3e` → 最终 `4d2cea9` 的累积 diff（36 文件），可叠加在 `acb2db2c + final-upgrade.patch` 之上 |
 | `snapshots/batch-1..8.patch` | 每批完成时的累积补丁快照（防止会话中断丢进度），内容为 `5a2bc3e..该批 HEAD` |
+| `snapshots/fix-regression-1.patch` | 回归返工完成时的累积补丁快照，内容为 `5a2bc3e..4d2cea9`（与 `optimizations.patch` 一致） |
 | `implementation-summary.md` | 本文档 |
+
+---
+
+## 8. 回归返工（fix-regression-1）
+
+### 8.1 缺陷（独立回归判定阻塞项）
+
+B6 的 P1-03 修复只加了 `OnBeforeUpdate` 守卫，**未覆盖映射阶段**：
+
+- `BaseService.UpdateAsync`（`BaseService.cs:390`）在 `OnBeforeUpdate` **之后**执行 `input.MapSet(entity)`；
+- `MapSet`（`ExpressionExtended<TSource,TTarget>` → `Extension.cs:469`）对同类型属性**无条件赋值、不判空**；
+- 因此 `UserDto.Password` 出口置空后，`PUT /api/User` 会把实体口令写成 `null`（或空串），绕过 `OnBeforeUpdate` 的 `!string.IsNullOrEmpty` 守卫；
+- `AccountService.UpdateUserInfo`（`AccountService.cs:75`）的 `if (input.Password != user.Password)` 在"未改密码"时恒为真，会把口令静默重置为空口令哈希并踢掉全部 token。
+
+仓库外验证程序已实证根因：`MapSet(null)` 后 `Password` 为 `null`，`MapSet("")` 后为空串。
+
+### 8.2 修法（窄作用域，未改 `MapSet` 语义）
+
+1. `BaseService<TDto>` 新增默认 no-op 的映射后钩子，并在 `input.MapSet(entity)` 之后、`OnUpdateing` 之前调用：
+
+```csharp
+protected virtual void OnAfterUpdateMap(TEntity entity, TEntity prev, TDto input)
+{
+}
+...
+input.MapSet(entity);
+
+/*入参的空值会把库中原值覆盖掉，子类可在此恢复不允许被覆盖的字段*/
+OnAfterUpdateMap(entity, prev, input);
+```
+
+`prev` 复用方法内**已有**的映射前快照 `var prev = entity.MapTo<TEntity, TEntity>();`（原先未被使用），不新增查询、不新增字段。
+
+2. `UserService` 覆写该钩子，仅处理本实体的口令字段：
+
+```csharp
+protected override void OnAfterUpdateMap(User entity, User prev, UserDto input)
+{
+    base.OnAfterUpdateMap(entity, prev, input);
+
+    /*映射会无条件覆盖同类型属性：未传密码( null/空串 )时用库中原值回写，避免口令被清空*/
+    if (string.IsNullOrEmpty(input.Password))
+    {
+        entity.Password = prev.Password;
+        input.Password = null;
+    }
+}
+```
+
+`input.Password = null` 保证响应体仍不返回哈希（P1-03 出口置空语义不变）；传入新密码时走原分支，不受影响。
+
+3. `AccountService.UpdateUserInfo` 的重置条件加同一守卫：`if (!string.IsNullOrEmpty(input.Password) && input.Password != user.Password)`，用户中心保存未改密码时不再进入重置分支（也不会误踢 token）。
+
+**未做**：没有把 `MapSet` 改成"跳过空值"，避免改变全部实体的更新语义；没有改 `UserDto.Password` 字段、没有加 `[Exclude]`、没有改生成器模板、没有新增测试用例。
+
+### 8.3 验证证据（仓库外临时程序，未进测试项目）
+
+临时工程 `/tmp/ff-p103-harness`（`net11.0` 控制台，ProjectReference 引用 `FastFrame.Application/Repository/Database`，用 DI 解析**真实** `UserService`，通过反射调用 `OnBeforeUpdate` / `OnAfterUpdateMap`，并按 `UpdateAsync` 的顺序执行 `prev 快照 → OnBeforeUpdate → dto.MapSet(entity) → OnAfterUpdateMap`）：
+
+```text
+PASS | 根因复现 MapSet(null) | MapSet(null) 后 Password=<null>
+PASS | 根因复现 MapSet("") | MapSet("") 后 Password=<空串>
+PASS | 入参 null 保持原值 | entity.Password=OLD_HASH_ABCDEF0123456789, dto.Password=<null>
+PASS | 入参 空串 保持原值 | entity.Password=OLD_HASH_ABCDEF0123456789, dto.Password=<null>
+PASS | 入参 新密码 正常重置 | entity.Password 已变为哈希(32字符), dto.Password 同步
+PASS | AccountService 用户中心守卫 | 存在 !string.IsNullOrEmpty(input.Password) && input.Password != user.Password
+PASS | BaseService 映射后钩子存在 | OnAfterUpdateMap 为 virtual 默认实现，UserService 重写生效
+
+RESULT: ALL PASS
+```
+
+说明：`AccountService` 路径涉及 `userRepository.GetAsync` 需要真实数据库，本环境无 MySQL，故对用户中心只做「守卫条件存在性 + 与 `UserService` 同一快照回写机制」的代码级验证，实际保存行为仍列入【需环境】手测。
+
+MSTest 未新增/修改任何用例，仍为 **17 例 / 8 通过 / 9 失败**，失败集合与基线逐条一致。
+
+### 8.4 返工后全量门禁复跑
+
+| 门禁 | 结果 |
+| --- | --- |
+| 后端 Debug 构建 | 0 错误 0 警告 |
+| 后端 Release 构建 | 0 错误 0 警告 |
+| MSTest | 17 / 8 通过 / 9 失败，失败集合与基线一致 |
+| 前端 `npm install` / `build` / `lint` | 通过 / 通过 / 0 error 0 warning；`dist` 仍为 8,997,943 B |
+| 静态自检 | `Migrations/**` 0；`bin/obj/node_modules/dist/public/libs/wwwroot/lib` 0；`git status` 干净；补丁无密钥明文 |
+| 补丁可应用性 | 干净克隆 `acb2db2c` + `final-upgrade.patch` + 本补丁 = 最终提交树（`git diff` 为空） |

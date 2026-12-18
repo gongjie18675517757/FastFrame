@@ -1,5 +1,6 @@
 <script>
-import { makeListPageInheritedFromBaseListPage } from "../../../components/Page";
+import { makeListPageInheritedFromBaseListPage } from "@/components/Page";
+
 export default makeListPageInheritedFromBaseListPage({
   data() {
     return {

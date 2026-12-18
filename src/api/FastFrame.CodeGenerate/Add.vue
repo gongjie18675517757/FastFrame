@@ -1,5 +1,5 @@
 <script>
-import { makeFormPageInheritedFromBaseFormPage } from "../../../components/Page";
+import { makeFormPageInheritedFromBaseFormPage } from "@/components/Page";
 
 export default makeFormPageInheritedFromBaseFormPage({
   data() {

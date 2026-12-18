@@ -1,23 +1,22 @@
 <template>
-  <v-app-bar color="primary" fixed dark dense app>
+  <v-app-bar color="primary" density="compact">
     <v-app-bar-nav-icon @click.stop="leftDrawer = !leftDrawer">
       <v-icon>menu</v-icon>
     </v-app-bar-nav-icon>
     <v-toolbar-title>{{ title }}</v-toolbar-title>
     <v-spacer></v-spacer>
     <v-menu
-      offset-y
       origin="center center"
       class="elelvation-1"
       :nudge-bottom="14"
       transition="scale-transition"
       min-width="300px"
     >
-      <template v-slot:activator="{ on }">
-        <v-btn icon text v-on="on">
-          <v-badge color="red" overlap>
-            <span slot="badge">{{ notifyCount }}</span>
-            <v-icon medium>notifications</v-icon>
+      <template v-slot:activator="{ props: activatorProps }">
+        <v-btn icon variant="text" v-bind="activatorProps">
+          <v-badge color="red">
+            <template #badge><span>{{ notifyCount }}</span></template>
+            <v-icon size="medium">notifications</v-icon>
           </v-badge>
         </v-btn>
       </template>
@@ -31,13 +30,12 @@
       <v-icon>fullscreen</v-icon>
     </v-btn>
     <v-menu
-      offset-y
       origin="center center"
       :nudge-bottom="10"
       transition="scale-transition"
     >
-      <template v-slot:activator="{ on }">
-        <v-btn icon large text v-on="on">
+      <template v-slot:activator="{ props: activatorProps }">
+        <v-btn icon size="large" variant="text" v-bind="activatorProps">
           <v-avatar size="30px">
             <img :src="handIcon" alt />
           </v-avatar>
@@ -58,9 +56,9 @@
           <v-list-item-action v-if="item.icon">
             <v-icon>{{ item.icon }}</v-icon>
           </v-list-item-action>
-          <v-list-item-content>
+          
             <v-list-item-title>{{ item.title }}</v-list-item-title>
-          </v-list-item-content>
+          
         </v-list-item>
       </v-list>
     </v-menu>

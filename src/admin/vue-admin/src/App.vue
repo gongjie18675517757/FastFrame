@@ -1,19 +1,20 @@
 <template>
   <v-app>
-    <v-fade-transition mode="out-in">
-      <router-view v-if="resufreshed" />
-    </v-fade-transition>
+    <router-view v-slot="{ Component }">
+      <v-fade-transition mode="out-in">
+        <component :is="Component" v-if="resufreshed" />
+      </v-fade-transition>
+    </router-view>
     <ToastVue />
     <NotifyVue />
     <v-dialog
       v-for="dialog in dialogs"
       :key="dialog.key"
-      :value="dialog._visible"
+      :model-value="dialog._visible"
       :width="dialog.pars.width"
       :fullscreen="dialog.fullscreen"
-      :hide-overlay="dialog.hideOverlay"
-      colored-border
-      @input="handleDialogClose(dialog)"
+      :scrim="!dialog.hideOverlay"
+      @update:model-value="handleDialogClose(dialog)"
       persistent
       scrollable
     >
@@ -52,7 +53,7 @@ export default {
       return this.$store.state.dialogs;
     },
     isXs() {
-      return this.$vuetify.breakpoint.xs;
+      return this.$vuetify.display.xs;
     },
   },
   watch: {
@@ -64,8 +65,8 @@ export default {
       }
     },
   },
-  beforeCreate() {
-    let isXs = this.$vuetify.breakpoint.xs;
+  created() {
+    let isXs = this.$vuetify.display.xs;
     this.$store.state.isXs = isXs;
     if (isXs && this.$store.state.singlePageMode) {
       this.$store.state.singlePageMode = true;

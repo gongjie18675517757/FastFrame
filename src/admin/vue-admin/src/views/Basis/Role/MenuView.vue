@@ -8,7 +8,7 @@
         open-on-click
         open-all
         dense
-        item-text="title"
+        item-title="title"
         item-key="permission"
         item-children="items"
         style="height: 50vh; overflow: auto"
@@ -20,7 +20,7 @@
             :disabled="disabled"
             @change="handleTreeInput(item, $event)"
             hide-details
-            dense
+            density="compact"
             style="display: inline-block; margin-top: 0px; padding-top: 0px"
           ></v-checkbox>
         </template>
@@ -56,7 +56,7 @@
                     :disabled="disabled"
                     @change="handleInput(v, $event)"
                     hide-details
-                    dense
+                    density="compact"
                     style="
                       display: inline-block;
                       margin-top: 0px;

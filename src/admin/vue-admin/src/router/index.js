@@ -1,5 +1,4 @@
-import Vue from 'vue'
-import Router from 'vue-router'
+import { createRouter, createWebHistory } from 'vue-router'
 import Home from '@/views/Home.vue'
 import areas from './areas'
 import store from '../store'
@@ -8,7 +7,27 @@ import {
   mapMany,
 } from '../utils'
 
-Vue.use(Router)
+/**
+ * 所有页面组件（Vite 静态分析，替代模板字符串动态 import）
+ */
+const viewModules = import.meta.glob('../views/**/*.{vue,js}')
+
+/**
+ * 加载页面组件
+ * @param {String} path 以 @/views 开头的页面路径
+ */
+export function loadView(path) {
+  const normalized = path
+    .replace(/^@\/views\//, '')
+    .replace(/\.(vue|js)$/, '')
+
+  const loader = viewModules[`../views/${normalized}.vue`] || viewModules[`../views/${normalized}.js`]
+  if (!loader) {
+    window.console.warn(`未找到页面组件: ${path}`)
+    return () => import('@/views/405.vue')
+  }
+  return loader
+}
 
 let props = (route) => ({
   ...route.query,
@@ -34,8 +53,7 @@ function loadAreas() {
             pagePath: `@/views/${areaName}/${key}/${page.path || page.key}.vue`,
           },
 
-          component: () =>
-            import(`@/views/${areaName}/${key}/${page.path || page.key}.vue`)
+          component: loadView(`@/views/${areaName}/${key}/${page.path || page.key}.vue`)
         }
       })
     })
@@ -51,8 +69,7 @@ export const pages = [{
     title: '首页',
     keepAlive: true
   },
-  component: () =>
-    import(`@/views/Index/Index.vue`)
+  component: loadView(`@/views/Index/Index.vue`)
 },
 {
   path: '/about',
@@ -62,8 +79,7 @@ export const pages = [{
     keepAlive: true
   },
   props: true,
-  component: () =>
-    import(`@/views/About.vue`)
+  component: loadView(`@/views/About.vue`)
 },
 {
   path: '/icons',
@@ -73,8 +89,7 @@ export const pages = [{
     keepAlive: true
   },
   props: true,
-  component: () =>
-    import(`@/views/Icons.vue`)
+  component: loadView(`@/views/Icons.vue`)
 },
 {
   path: '/map',
@@ -83,8 +98,7 @@ export const pages = [{
     title: '地图演示',
     keepAlive: true
   },
-  component: () =>
-    import(`@/views/Map.vue`)
+  component: loadView(`@/views/Map.vue`)
 },
 {
   path: '/tenantCenter',
@@ -93,8 +107,7 @@ export const pages = [{
     title: '企业中心',
     keepAlive: false
   },
-  component: () =>
-    import(`@/views/TenantCenter.vue`)
+  component: loadView(`@/views/TenantCenter.vue`)
 },
 {
   path: '/userCenter',
@@ -103,8 +116,7 @@ export const pages = [{
     title: '个人中心',
     keepAlive: false
   },
-  component: () =>
-    import(`@/views/UserCenter.vue`)
+  component: loadView(`@/views/UserCenter.vue`)
 },
 {
   path: '/notifyCenter',
@@ -113,8 +125,7 @@ export const pages = [{
     title: '通知中心',
     keepAlive: false
   },
-  component: () =>
-    import(`@/views/Index/NotifyCenter`)
+  component: loadView(`@/views/Index/NotifyCenter`)
 },
 {
   path: '/flowDesign',
@@ -123,8 +134,7 @@ export const pages = [{
     title: '流程设计',
     keepAlive: false
   },
-  component: () =>
-    import(`@/views/Flow/Design/FlowDesign.vue`)
+  component: loadView(`@/views/Flow/Design/FlowDesign.vue`)
 },
 {
   path: '/Setting',
@@ -135,8 +145,7 @@ export const pages = [{
     moduleName: 'Setting',
     permission: `Setting.Get`,
   },
-  component: () =>
-    import(`@/views/Basis/Setting.vue`)
+  component: loadView(`@/views/Basis/Setting.vue`)
 },
 {
   path: '/SystemTools',
@@ -147,8 +156,7 @@ export const pages = [{
     moduleName: 'SystemTools',
     permission: `SystemTools.View`,
   },
-  component: () =>
-    import(`@/views/Basis/SystemTools.vue`)
+  component: loadView(`@/views/Basis/SystemTools.vue`)
 },
 ...childs,
 ].map(v => ({
@@ -169,8 +177,7 @@ let routes = [{
     keepAlive: false,
     allowAnonymous: true,
   },
-  component: () =>
-    import(`@/views/Login.vue`)
+  component: loadView(`@/views/Login.vue`)
 },
 {
   path: '/regist',
@@ -180,8 +187,7 @@ let routes = [{
     keepAlive: false,
     allowAnonymous: true,
   },
-  component: () =>
-    import(`@/views/Regist.vue`)
+  component: loadView(`@/views/Regist.vue`)
 },
 {
   path: '/405',
@@ -190,13 +196,27 @@ let routes = [{
     title: '权限不足',
     keepAlive: false,
   },
-  component: () =>
-    import(`@/views/405.vue`)
+  component: loadView(`@/views/405.vue`)
+},
+{
+  path: '/:pathMatch(.*)*',
+  name: 'notFound',
+  meta: {
+    title: '页面不存在',
+    keepAlive: false,
+    allowAnonymous: true,
+  },
+  redirect: '/405'
 },
 ]
 
-let router = new Router({
-  routes
+let router = createRouter({
+  history: createWebHistory(import.meta.env.BASE_URL),
+  routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    return { top: 0 }
+  }
 })
 
 router.beforeEach(async (to, from, nextFunc) => {
@@ -268,5 +288,3 @@ router.afterEach((to) => {
 })
 
 export default router
-
-

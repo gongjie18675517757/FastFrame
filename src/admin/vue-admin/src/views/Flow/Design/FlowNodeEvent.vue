@@ -20,7 +20,7 @@
         v-for="kv in EventTargetKvs"
         :key="kv.Key"
         :label="kv.Value"
-        :value="kv.Key"
+        :model-value="kv.Key"
         v-model="EventTarget"
         hide-details=""
       />
@@ -35,7 +35,7 @@
         v-for="kv in EventNotifyKvs"
         :key="kv.Key"
         :label="kv.Value"
-        :value="kv.Key"
+        :model-value="kv.Key"
         v-model="EventNotify"
         hide-details=""
       />
@@ -43,8 +43,8 @@
     <v-card-actions>
       <v-spacer></v-spacer>
       <v-btn
-        text
-        small
+        variant="text"
+        size="small"
         color="p"
         @click="addEvent"
         :disabled="

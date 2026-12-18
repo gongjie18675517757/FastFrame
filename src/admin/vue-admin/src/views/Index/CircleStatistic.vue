@@ -14,7 +14,7 @@
           :size="150"
           :width="15"
           :rotate="-90"
-          :value="value"
+          :model-value="value"
           :color="color"
         >{{ value }}</v-progress-circular>
       </div>

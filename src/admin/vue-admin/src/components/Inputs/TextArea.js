@@ -1,3 +1,4 @@
+import h, { getAttrs, getListeners } from '../../utils/render'
 export default {
   props: {
     value: String,
@@ -7,11 +8,11 @@ export default {
     errorMessages: Array,
     isXs: Boolean
   },
-  render(h) {
+  render() {
 
     return h('v-textarea', {
       props: {
-        ...this.$attrs,
+        ...getAttrs(this.$attrs),
         value: this.value,
         disabled: this.disabled,
         label: this.label,
@@ -23,12 +24,15 @@ export default {
         singleLine: !this.isXs,
       },
       on: {
-        ...this.$listeners,
-        input: (val) => this.$emit('input', val),
+        ...getListeners(this.$attrs),
+        input: (val) => {
+          this.$emit('update:modelValue', val);
+          this.$emit('input', val);
+        },
         change: val => this.$emit('change', val)
       }
-    }, [
-      h('template', { slot: 'prepend' }, this.$slots.prepend)
-    ])
+    }, {
+      prepend: () => this.$slots.prepend ? this.$slots.prepend() : []
+    })
   }
 }

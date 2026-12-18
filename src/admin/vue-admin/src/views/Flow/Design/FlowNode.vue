@@ -1,3 +1,4 @@
+<!-- eslint-disable vue/no-mutating-props -->
 <template>
   <div class="node" v-if="node">
     <template v-if="node.NodeEnum == 'start'">
@@ -20,7 +21,7 @@
         ></span>
         <div class="line-end-arrow"></div>
         <v-node-content
-          :title.sync="node.Title"
+          v-model:title="node.Title"
           :NodeEnum="node.NodeEnum"
           :readonly="readonly"
           :editabled="editabled"
@@ -35,7 +36,7 @@
         <div class="node-box node-cond node-condition">
           <div class="line-end-arrow"></div>
           <v-node-content
-            :title.sync="node.Title"
+            v-model:title="node.Title"
             :NodeEnum="node.NodeEnum"
             :readonly="readonly"
             :editabled="editabled"
@@ -146,13 +147,15 @@
 </template>
 
 <script>
+/* eslint-disable vue/no-mutating-props */
+import { defineAsyncComponent } from "vue";
 import { getEnumValues, getModuleStrut } from "../../../generate";
 import { createObject } from "../../../utils";
 import FlowNodeContent from "./FlowNodeContent.vue";
 
 export default {
   components: {
-    "v-self": () => import("./FlowNode.vue"),
+    "v-self": defineAsyncComponent(() => import("./FlowNode.vue")),
     "v-node-content": FlowNodeContent
   },
   props: {
@@ -238,7 +241,7 @@ export default {
       await getEnumValues("FlowNodeChecker", "CheckerEnum")
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener("click", this.tryHideAddMenu);
   },
   methods: {

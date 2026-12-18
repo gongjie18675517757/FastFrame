@@ -10,6 +10,7 @@ import {
   distinct
 } from '@/utils'
 import {  getIconFunc } from "../../utils";
+import h, { getListeners } from "../../utils/render";
 import { getDownLoadPath } from "../../config";
 
 let defArray = {
@@ -52,9 +53,9 @@ export const BasisDetaiTable = {
       selection: []
     }
   },
-  render(h) {
+  render() {
     // console.log(this.$slots);
-    // console.log(this.$scopedSlots);
+    // console.log(this.$slots);
     return h('v-card', {
       props: {
         tile: true,
@@ -81,7 +82,7 @@ export const BasisDetaiTable = {
           }
         }, [v.icon ? h('v-icon', null, v.icon) : null, h('span', null, v.caption)])),
         h('v-spacer'),
-        this.$scopedSlots['fold-button']?this.$scopedSlots['fold-button']():null
+        this.$slots['fold-button'] ? this.$slots['fold-button']() : null
       ]),
       // h('v-divider'),
       h('v-card-text', {
@@ -99,7 +100,7 @@ export const BasisDetaiTable = {
             ...this.$attrs
           },
           on: {
-            ...this.$listeners,
+            ...getListeners(this.$attrs),
             input: val => this.selection = val
           }
         })
@@ -138,7 +139,7 @@ export const FormDetailObj = {
           width: '150px',
           component: {
             props: ['model'],
-            render(h) {
+            render() {
               return h('span', null, [
                 h('v-btn', {
                   props: {
@@ -238,7 +239,7 @@ export const FormDetailObj = {
       this.$emit('change', this.value)
     }
   },
-  render(h) {
+  render() {
     return h(BasisDetaiTable, {
       props: {
         value: this.value,
@@ -248,12 +249,12 @@ export const FormDetailObj = {
         ...this.$attrs
       },
       on: {
-        ...this.$listeners,
+        ...getListeners(this.$attrs),
         edit: this.edit,
         remove: this.remove,
         'itemClick:add': this.add
       },
-      scopedSlots: this.$scopedSlots
+      scopedSlots: this.$slots
     }, this.$slots)
   }
 }
@@ -290,7 +291,7 @@ export const SelectDetailObj = {
           width: '150px',
           component: {
             props: ['model'],
-            render(h) {
+            render() {
               return h('span', null, [
                 h('v-btn', {
                   props: {
@@ -438,7 +439,7 @@ export const FileDetailObj = {
       })
     }
   },
-  render(h) {
+  render() {
     return h(BasisDetaiTable, {
       props: {
         title: this.title,
@@ -471,7 +472,7 @@ export const FileDetailObj = {
         ],
         toolItems: [
           {
-            render: (h) => {
+            render: () => {
               return this.canEdit ? h('v-btn', {
                 props: {
                   small: true,
@@ -487,7 +488,7 @@ export const FileDetailObj = {
         ],
         ...this.$attrs
       },
-      scopedSlots: this.$scopedSlots
+      scopedSlots: this.$slots
     }, this.$slots)
 
   }

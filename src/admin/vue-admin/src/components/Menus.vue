@@ -1,17 +1,13 @@
 <template>
   <v-navigation-drawer
     :mini-variant="miniVariant"
-    fixed
-    :dark="$vuetify.dark"
-    app
     v-model="leftDrawer"
     width="200"
   >
     <div id="appDrawer">
       <v-toolbar
         color="primary darken-1"
-        dark
-        dense
+        density="compact"
         flat
         @click="toTenantCenter"
       >
@@ -20,18 +16,18 @@
           <span class="hidden-sm-and-down">{{ tenant.ShortName }}</span>
         </v-toolbar-title>
       </v-toolbar>
-      <vue-perfect-scrollbar
+      <ScrollArea
         class="drawer-menu--scroll"
         :settings="scrollSettings"
       >
-        <v-list dense expand>
-          <v-subheader>常用</v-subheader>
+        <v-list density="compact" expand>
+          <v-list-subheader>常用</v-list-subheader>
           <menu-item title="首页" icon="dashboard" path="/" />
           <menu-item title="地图演示" icon="map" path="/map" />
           <menu-item title="通知" icon="notifications" path="/notifyCenter" />
           <v-divider></v-divider>
           <div v-for="(group, index) in menus" :key="index">
-            <v-subheader>{{ group.title }}</v-subheader>
+            <v-list-subheader>{{ group.title }}</v-list-subheader>
             <div v-for="(menu, index2) in group.items" :key="index2">
               <MenuGroup
                 v-if="menu.items && menu.items.length > 0"
@@ -42,20 +38,20 @@
             </div>
           </div>
         </v-list>
-      </vue-perfect-scrollbar>
+      </ScrollArea>
     </div>
   </v-navigation-drawer>
 </template>
 
 <script>
-import VuePerfectScrollbar from "vue-perfect-scrollbar";
+import ScrollArea from "@/components/ScrollArea.vue";
 import MenuGroup from "./MenuGroup.vue";
 import MenuItem from "./MenuItem.vue";
 import logo from "@/assets/logo.png";
 import { getDownLoadPath } from "../config";
 export default {
   components: {
-    VuePerfectScrollbar,
+    ScrollArea,
     MenuGroup,
     MenuItem,
   },
@@ -67,7 +63,7 @@ export default {
       },
     };
   },
-  destroyed() {
+  unmounted() {
     this.$eventBus.$off("init", this.initMenu);
   },
   computed: {

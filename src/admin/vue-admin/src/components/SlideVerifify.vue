@@ -3,12 +3,11 @@
     <template v-slot:activator="props">
       <slot name="activator" v-bind="props"></slot>
     </template>
-    <v-card
-      tile
+    <v-card rounded="0"
       v-if="model && verifying"
       :style="{ width: `${model.BgWidth + 30}px` }"
     >
-      <v-toolbar flat dense>
+      <v-toolbar flat density="compact">
         <v-toolbar-title>滑动验证</v-toolbar-title>
         <v-spacer></v-spacer>
         <v-btn icon @click="refresh">

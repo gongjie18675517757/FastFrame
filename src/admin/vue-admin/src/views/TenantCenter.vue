@@ -1,8 +1,8 @@
 <template>
-  <v-layout justify-center app class="form">
-    <v-flex xs12 sm10 md8>
+  <v-row justify-center class="form">
+    <v-col cols="12" sm="10" md="8">
       <v-card>
-        <v-toolbar flat dense color="transparent">
+        <v-toolbar flat density="compact" color="transparent">
           <v-toolbar-title>后台信息</v-toolbar-title>
           <v-spacer></v-spacer>
           <permission-facatory permission="Tenant.UpdateTenantInfo">
@@ -19,26 +19,26 @@
         <v-divider></v-divider>
         <v-form ref="form">
           <v-card-text>
-            <v-subheader class="subheader">头像</v-subheader>
-            <v-flex
-              xs12
-              sm6
-              md8
+            <v-list-subheader class="subheader">头像</v-list-subheader>
+            <v-col
+              cols="12"
+              sm="6"
+              md="8"
               align-center
               justify-center
               layout
-              text-xs-center
+              text-center
             >
               <v-avatar
                 size="100"
-                color="grey lighten-4"
+                color="grey-lighten-4"
                 @click="uploadImg"
                 class="handIcon"
                 title="更换"
               >
                 <img :src="handIcon" alt="avatar" />
               </v-avatar>
-            </v-flex>
+            </v-col>
             <v-text-field
               v-model="form.FullName"
               label="后台名称"
@@ -60,7 +60,7 @@
               <v-spacer></v-spacer>
               <v-btn
                 color="primary"
-                text
+                variant="text"
                 :disabled="!canEdit"
                 @click="submit"
                 :loading="submiting"
@@ -70,8 +70,8 @@
           </v-card-text>
         </v-form>
       </v-card>
-    </v-flex>
-  </v-layout>
+    </v-col>
+  </v-row>
 </template>
 
 <script>

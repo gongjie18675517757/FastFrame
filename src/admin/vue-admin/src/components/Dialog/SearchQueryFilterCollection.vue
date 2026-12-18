@@ -1,11 +1,12 @@
+<!-- eslint-disable vue/no-mutating-props -->
 <template>
   <v-row align="center" no-gutters>
     <v-col cols="12" >
       <v-menu offset-y v-if="can_append">
-        <template v-slot:activator="{ on, attrs }">
-          <v-btn color="primary" v-bind="attrs" v-on="on">添加查询项</v-btn>
+        <template v-slot:activator="{ props: activatorProps }">
+          <v-btn color="primary" v-bind="activatorProps">添加查询项</v-btn>
         </template>
-        <v-list dense>
+        <v-list density="compact">
           <v-list-item
             v-for="(append_item, index) in can_append_query_arr"
             :key="index"
@@ -24,7 +25,7 @@
       :key="item.Description"
       :cols="item.cols || 6"
     >
-      <Input v-bind="item" v-model="item.value" :flex="{ xs6: true }" canEdit />
+      <FilterInput v-bind="item" v-model="item.value" :flex="{ xs6: true }" canEdit />
     </v-col>
 
     <v-col cols="12">
@@ -46,7 +47,7 @@
             <v-radio value="or" label="或"></v-radio>
           </v-radio-group>
           <small> 子条件组与同级条件关系为and </small>
-          <v-btn color="primary" small text @click="remove_child(item)">
+          <v-btn color="primary" size="small" variant="text" @click="remove_child(item)">
             <v-icon>delete</v-icon>
             移除此子条件组
           </v-btn>
@@ -63,12 +64,13 @@
 </template>
 
 <script>
-import Input from "@/components/Inputs";
+/* eslint-disable vue/no-mutating-props */
+import FilterInput from "@/components/Inputs";
 import { take } from "../../utils";
 export default {
   name: "query-filter-collection",
   components: {
-    Input,
+    FilterInput,
   },
   props: {
     value: Array,

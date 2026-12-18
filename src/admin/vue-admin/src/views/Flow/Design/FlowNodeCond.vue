@@ -5,7 +5,7 @@
         :items="fields"
         hide-details=""
         label="字段名称"
-        item-text="Value"
+        item-title="Value"
         item-value="Key"
         v-model="filedVal"
         @change="handleFieldChange"
@@ -15,7 +15,7 @@
         :items="compares"
         hide-details=""
         label="比较方式"
-        item-text="Value"
+        item-title="Value"
         item-value="Key"
         v-model="compareVal"
       ></v-select>
@@ -24,7 +24,7 @@
         :items="ValueEnumKvs"
         hide-details=""
         label="取值方式"
-        item-text="Value"
+        item-title="Value"
         item-value="Key"
         v-model="valueEnum"
         @change="handlevalueEnumChange"
@@ -34,8 +34,8 @@
     <v-card-actions>
       <v-spacer></v-spacer>
       <v-btn
-        text
-        small
+        variant="text"
+        size="small"
         color="p"
         @click="addCond"
         :disabled="!value_Id || !valueEnum || !compareVal"
@@ -47,6 +47,8 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from "vue";
+import h from "@/utils/render";
 import ComboboxVue from "../../../components/Inputs/Combobox.vue";
 import {
   getEnumValues,
@@ -141,9 +143,9 @@ export default {
         case "input_value":
           this.valueComponent = {
             components: {
-              "v-input": () => import("../../../components/Inputs")
+              "v-input": defineAsyncComponent(() => import("../../../components/Inputs"))
             },
-            render(h) {
+            render() {
               return h("v-input", {
                 props: {
                   ...option,
@@ -174,13 +176,13 @@ export default {
           break;
         case "form_field":
           this.valueComponent = {
-            render(h) {
+            render() {
               return h("v-select", {
                 props: {
                   items,
                   "hide-details": true,
                   label: "取值字段",
-                  "item-text": "Value",
+                  "item-title": "Value",
                   "item-value": "Key",
                   value: self.value_Id
                 },

@@ -1,3 +1,4 @@
+import h from "../../../utils/render";
 import {
   loadScript
 } from "../mapUtils.js";
@@ -59,7 +60,7 @@ export default {
       this.map.centerAndZoom(new window.BMap.Point(lng, lat), zoom);
     }
   },
-  render(h) {
-    return h('div', {}, this.$slots.default)
+  render() {
+    return h('div', {}, this.$slots.default ? this.$slots.default() : [])
   }
 };

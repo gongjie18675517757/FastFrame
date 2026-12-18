@@ -1,8 +1,8 @@
 <template>
   <v-list-item :to="path" link>
-    <v-list-item-icon v-if="icon">
+    <template #prepend v-if="icon">
       <v-icon>{{icon}}</v-icon>
-    </v-list-item-icon>
+    </template>
     <v-list-item-title>{{title}}</v-list-item-title>
   </v-list-item>
 </template>

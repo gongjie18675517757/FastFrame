@@ -1,0 +1,1422 @@
+diff --git a/src/admin/vue-admin/package-lock.json b/src/admin/vue-admin/package-lock.json
+index 3945e33..a408046 100644
+--- a/src/admin/vue-admin/package-lock.json
++++ b/src/admin/vue-admin/package-lock.json
+@@ -12,6 +12,7 @@
+         "@mdi/font": "^5.9.55",
+         "@microsoft/signalr": "^3.1.28",
+         "axios": "^0.19.2",
++        "dompurify": "^3.5.1",
+         "jsencrypt": "^3.2.1",
+         "lodash": "^4.17.21",
+         "mitt": "^3.0.1",
+@@ -26,7 +27,6 @@
+         "@vitejs/plugin-vue": "^6.1.1",
+         "eslint": "^8.57.1",
+         "eslint-plugin-vue": "^9.33.0",
+-        "material-design-icons-iconfont": "^5.0.1",
+         "sass": "^1.83.0",
+         "stylus": "^0.64.0",
+         "vite": "^8.4.4"
+@@ -931,6 +931,13 @@
+       "integrity": "sha512-cNw5iH8JkMkb3QkCoe7DaZiawbDQEUX8t7iuQaRTyLOyQCR2h+ibBD4GJt7p5yhUHrlOeL7ZtbxNHeipqNsBzQ==",
+       "license": "MIT"
+     },
++    "node_modules/@types/trusted-types": {
++      "version": "2.0.7",
++      "resolved": "https://registry.npmmirror.com/@types/trusted-types/-/trusted-types-2.0.7.tgz",
++      "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
++      "license": "MIT",
++      "optional": true
++    },
+     "node_modules/@ungap/structured-clone": {
+       "version": "1.4.0",
+       "resolved": "https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz",
+@@ -1462,6 +1469,15 @@
+         "node": ">=6.0.0"
+       }
+     },
++    "node_modules/dompurify": {
++      "version": "3.5.1",
++      "resolved": "https://registry.npmmirror.com/dompurify/-/dompurify-3.5.1.tgz",
++      "integrity": "sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==",
++      "license": "(MPL-2.0 OR Apache-2.0)",
++      "optionalDependencies": {
++        "@types/trusted-types": "^2.0.7"
++      }
++    },
+     "node_modules/eastasianwidth": {
+       "version": "0.2.0",
+       "resolved": "https://registry.npmjs.org/eastasianwidth/-/eastasianwidth-0.2.0.tgz",
+@@ -2579,13 +2595,6 @@
+         "@jridgewell/sourcemap-codec": "^1.5.5"
+       }
+     },
+-    "node_modules/material-design-icons-iconfont": {
+-      "version": "5.0.1",
+-      "resolved": "https://registry.npmjs.org/material-design-icons-iconfont/-/material-design-icons-iconfont-5.0.1.tgz",
+-      "integrity": "sha512-Xg6rIdGrfySTqiTZ6d+nQbcFepS6R4uKbJP0oAqyeZXJY/bX6mZDnOmmUJusqLXfhIwirs0c++a6JpqVa8RFvA==",
+-      "dev": true,
+-      "license": "Apache-2.0"
+-    },
+     "node_modules/mime-db": {
+       "version": "1.52.0",
+       "resolved": "https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz",
+diff --git a/src/admin/vue-admin/package.json b/src/admin/vue-admin/package.json
+index e5bc646..a4a0d71 100644
+--- a/src/admin/vue-admin/package.json
++++ b/src/admin/vue-admin/package.json
+@@ -15,6 +15,7 @@
+     "@mdi/font": "^5.9.55",
+     "@microsoft/signalr": "^3.1.28",
+     "axios": "^0.19.2",
++    "dompurify": "^3.5.1",
+     "jsencrypt": "^3.2.1",
+     "lodash": "^4.17.21",
+     "mitt": "^3.0.1",
+@@ -29,7 +30,6 @@
+     "@vitejs/plugin-vue": "^6.1.1",
+     "eslint": "^8.57.1",
+     "eslint-plugin-vue": "^9.33.0",
+-    "material-design-icons-iconfont": "^5.0.1",
+     "sass": "^1.83.0",
+     "stylus": "^0.64.0",
+     "vite": "^8.4.4"
+diff --git a/src/admin/vue-admin/src/components/Inputs/RichInput.vue b/src/admin/vue-admin/src/components/Inputs/RichInput.vue
+index 1e987d4..d11a669 100644
+--- a/src/admin/vue-admin/src/components/Inputs/RichInput.vue
++++ b/src/admin/vue-admin/src/components/Inputs/RichInput.vue
+@@ -7,7 +7,7 @@
+       </v-toolbar>
+       <v-card-text>
+         <RemoteJS src="/libs/wangEditor.min.js" @load="onLoad" />
+-        <div v-if="!canEdit" v-html="content" class="w-e-text"></div>
++        <div v-if="!canEdit" v-html="sanitize(content)" class="w-e-text"></div>
+         <div v-else ref="editor"></div>
+       </v-card-text>
+     </v-card>
+@@ -18,6 +18,7 @@
+ <script>
+ import { getDownLoadPath } from "../../config";
+ import { postFiles } from "../../utils";
++import { sanitizeHtml } from "../../utils/sanitize";
+ import RemoteJS from "../RemoteJS.vue";
+ export default {
+   components: { RemoteJS },
+@@ -59,6 +60,9 @@ export default {
+     this.editor = null;
+   },
+   methods: {
++    sanitize(html) {
++      return sanitizeHtml(html);
++    },
+     onLoad() {
+       this.isLoad = true;
+       this.init();
+diff --git a/src/admin/vue-admin/src/components/Message/Alert.vue b/src/admin/vue-admin/src/components/Message/Alert.vue
+index 743fba3..aa508b8 100644
+--- a/src/admin/vue-admin/src/components/Message/Alert.vue
++++ b/src/admin/vue-admin/src/components/Message/Alert.vue
+@@ -9,7 +9,7 @@
+         <v-divider></v-divider>
+         <v-card-text>
+           <component v-if="content && content.render" :is="content"/>
+-          <div v-else v-html="content"></div>
++          <div v-else v-html="sanitize(content)"></div>
+           <v-divider class="mt-5"></v-divider>
+         </v-card-text>
+         <v-card-actions>
+@@ -25,6 +25,8 @@
+ </template>
+ 
+ <script>
++import { sanitizeHtml } from "@/utils/sanitize";
++
+ export default {
+   props: {
+     title: String,
+@@ -61,6 +63,9 @@ export default {
+     }
+   },
+   methods: {
++    sanitize(html) {
++      return sanitizeHtml(html);
++    },
+     success() {
+       this.$emit("success");
+     },
+diff --git a/src/admin/vue-admin/src/components/Message/Confirm.vue b/src/admin/vue-admin/src/components/Message/Confirm.vue
+index be3968a..d625cd1 100644
+--- a/src/admin/vue-admin/src/components/Message/Confirm.vue
++++ b/src/admin/vue-admin/src/components/Message/Confirm.vue
+@@ -7,7 +7,7 @@
+ 
+     <v-card-text>
+       <v-divider class="mb-5"></v-divider>
+-      <div v-html="content"></div>
++      <div v-html="sanitize(content)"></div>
+       <br />
+       <v-divider class="mt-5"></v-divider>
+     </v-card-text>
+@@ -25,6 +25,8 @@
+ </template>
+ 
+ <script>
++import { sanitizeHtml } from "@/utils/sanitize";
++
+ export default {
+   props: {
+     title: String,
+@@ -53,6 +55,9 @@ export default {
+     }
+   },
+   methods: {
++    sanitize(html) {
++      return sanitizeHtml(html);
++    },
+     cancel() {
+       this.$emit("close");
+     },
+diff --git a/src/admin/vue-admin/src/components/Setting.vue b/src/admin/vue-admin/src/components/Setting.vue
+index 068b850..1534b53 100644
+--- a/src/admin/vue-admin/src/components/Setting.vue
++++ b/src/admin/vue-admin/src/components/Setting.vue
+@@ -62,7 +62,7 @@
+                     />
+                     <span class="color-option--item bg">
+                       <span class="overlay">
+-                        <span class="material-icons">check</span>
++                        <span class="mdi mdi-check"></span>
+                       </span>
+                       <span
+                         class="color-option--item--header sideNav"
+diff --git a/src/admin/vue-admin/src/main.js b/src/admin/vue-admin/src/main.js
+index 93d43ae..f6af6db 100644
+--- a/src/admin/vue-admin/src/main.js
++++ b/src/admin/vue-admin/src/main.js
+@@ -10,7 +10,6 @@ import $message from './components/Message'
+ import globalComponents from './components/common'
+ import './utils';
+ import '@mdi/font/css/materialdesignicons.css'
+-import 'material-design-icons-iconfont/dist/material-design-icons.css'
+ import 'vuetify/styles'
+ import './styles/vuetify2-compat.css'
+ import colors from "vuetify/util/colors";
+diff --git a/src/admin/vue-admin/src/utils/sanitize.js b/src/admin/vue-admin/src/utils/sanitize.js
+new file mode 100644
+index 0000000..f59a2c2
+--- /dev/null
++++ b/src/admin/vue-admin/src/utils/sanitize.js
+@@ -0,0 +1,24 @@
++import DOMPurify from "dompurify";
++
++/**
++ * 富文本/通知内容清洗配置
++ * 默认白名单已包含表格、图片、标题、列表等展示用标签；
++ * 这里额外禁止 style 标签与内联 style 属性，避免样式穿透页面骨架
++ */
++const sanitizeConfig = {
++  FORBID_TAGS: ["script", "style"],
++  FORBID_ATTR: ["style"],
++  ADD_ATTR: ["target"],
++};
++
++/**
++ * 清洗待渲染的HTML，返回可安全用于 v-html / innerHTML 的字符串
++ * @param {string} html
++ * @returns {string}
++ */
++export function sanitizeHtml(html) {
++  if (html === null || html === undefined || html === "") return "";
++  return DOMPurify.sanitize(String(html), sanitizeConfig);
++}
++
++export default sanitizeHtml;
+diff --git a/src/admin/vue-admin/src/views/Index/MessageList.vue b/src/admin/vue-admin/src/views/Index/MessageList.vue
+index d8775d3..5b5cc96 100644
+--- a/src/admin/vue-admin/src/views/Index/MessageList.vue
++++ b/src/admin/vue-admin/src/views/Index/MessageList.vue
+@@ -18,8 +18,8 @@
+               </v-avatar>
+             </template>
+             
+-              <v-list-item-title><span v-html="item.title"></span></v-list-item-title>
+-              <v-list-item-subtitle><span v-html="item.subtitle"></span></v-list-item-subtitle>
++              <v-list-item-title><span v-html="sanitize(item.title)"></span></v-list-item-title>
++              <v-list-item-subtitle><span v-html="sanitize(item.subtitle)"></span></v-list-item-subtitle>
+             
+           </v-list-item>
+         </template>
+@@ -31,6 +31,8 @@
+   </v-card>
+ </template>
+ <script>
++import { sanitizeHtml } from '@/utils/sanitize'
++
+ export default {
+   data: () => ({
+     items: [
+@@ -64,7 +66,10 @@ export default {
+     ]
+   }),
+   methods: {
+-    handleClick(){}
++    handleClick(){},
++    sanitize(html) {
++      return sanitizeHtml(html)
++    }
+   }
+ }
+ </script>
+diff --git a/src/admin/vue-admin/src/views/Index/NotificationList.vue b/src/admin/vue-admin/src/views/Index/NotificationList.vue
+index 11cfa65..fdd2256 100644
+--- a/src/admin/vue-admin/src/views/Index/NotificationList.vue
++++ b/src/admin/vue-admin/src/views/Index/NotificationList.vue
+@@ -18,7 +18,7 @@
+               </v-avatar>
+             </template>
+             
+-              <v-list-item-subtitle><span v-html="item.title"></span></v-list-item-subtitle>
++              <v-list-item-subtitle><span v-html="sanitize(item.title)"></span></v-list-item-subtitle>
+             
+             <template #append>
+               <span class="text-caption">{{item.timeLabel}}</span>
+@@ -35,6 +35,8 @@
+ 
+ <script>
+ 
++import { sanitizeHtml } from '@/utils/sanitize'
++
+ export default {
+   data: () => ({
+     items: [
+@@ -68,7 +70,10 @@ export default {
+     ]
+   }),
+   methods: {
+-    handleClick(){}
++    handleClick(){},
++    sanitize(html) {
++      return sanitizeHtml(html)
++    }
+   }
+ }
+ </script>
+diff --git a/src/admin/vue-admin/src/views/Index/NotifyCenter.js b/src/admin/vue-admin/src/views/Index/NotifyCenter.js
+index 4e45477..e36bb22 100644
+--- a/src/admin/vue-admin/src/views/Index/NotifyCenter.js
++++ b/src/admin/vue-admin/src/views/Index/NotifyCenter.js
+@@ -1,4 +1,5 @@
+ import h from "@/utils/render";
++import { sanitizeHtml } from "@/utils/sanitize";
+ 
+ let pageInfo = {
+   area: "Basis",
+@@ -11,7 +12,7 @@ let dialog = {
+   render() {
+     let c = h('div', {
+       domProps: {
+-        innerHTML: this.content
++        innerHTML: sanitizeHtml(this.content)
+       }
+     })
+ 
+diff --git a/src/admin/vue-admin/vite.config.js b/src/admin/vue-admin/vite.config.js
+index 65004b0..0bbf9a2 100644
+--- a/src/admin/vue-admin/vite.config.js
++++ b/src/admin/vue-admin/vite.config.js
+@@ -37,7 +37,18 @@ export default defineConfig({
+   build: {
+     outDir: 'dist',
+     assetsDir: 'static',
+-    chunkSizeWarningLimit: 4096
++    chunkSizeWarningLimit: 1000,
++    rollupOptions: {
++      output: {
++        manualChunks(id) {
++          if (!id.includes('node_modules')) return
++          if (id.includes('@logicflow')) return 'logicflow'
++          if (id.includes('vuetify')) return 'vuetify'
++          if (id.includes('/vue/') || id.includes('vue-router') || id.includes('vuex') || id.includes('@vue/')) return 'vue'
++          return 'vendor'
++        }
++      }
++    }
+   },
+   css: {
+     preprocessorOptions: {
+diff --git a/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs b/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs
+index 37c8685..91c406f 100644
+--- a/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs
++++ b/src/api/FastFrame.Application/Aops/LockMethodAttribute.cs
+@@ -1,4 +1,5 @@
+ ﻿using AspectCore.DynamicProxy;
++using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.Lock;
+ using System.Linq;
+ using System.Threading.Tasks;
+@@ -75,11 +76,8 @@ namespace FastFrame.Application
+ #if DEBUG
+                 logger.LogDebug($"未持有锁:{resource}");
+ #endif
+-            }
+-
+-            if (context.IsAsync())
+-            {
+-                context.ReturnValue = Task.CompletedTask;
++                /*未获锁不应静默返回成功，直接给出可识别的业务提示*/
++                throw new MsgException("操作正在进行中，请稍后重试");
+             }
+ 
+ #if DEBUG
+diff --git a/src/api/FastFrame.Application/Base/AutoNumberService.cs b/src/api/FastFrame.Application/Base/AutoNumberService.cs
+index 47f31fb..53b377a 100644
+--- a/src/api/FastFrame.Application/Base/AutoNumberService.cs
++++ b/src/api/FastFrame.Application/Base/AutoNumberService.cs
+@@ -56,7 +56,8 @@ namespace FastFrame.Application
+                         .Select(expression)
+                         .FirstOrDefaultAsync();
+ 
+-                    if (super_code.IsNullOrWhiteSpace())
++                    /*父节点存在时按父编码独立序列，根节点共用模块序列*/
++                    if (!super_code.IsNullOrWhiteSpace())
+                         typeName = $"{typeName}:{super_code}";
+                 }
+ 
+diff --git a/src/api/FastFrame.Application/Base/BaseService.cs b/src/api/FastFrame.Application/Base/BaseService.cs
+index 9748a2d..d81a44b 100644
+--- a/src/api/FastFrame.Application/Base/BaseService.cs
++++ b/src/api/FastFrame.Application/Base/BaseService.cs
+@@ -154,6 +154,9 @@ namespace FastFrame.Application
+         {
+             var query = BuildViewModelList();
+ 
++            page_index = page_index <= 0 ? 1 : page_index;
++            page_size = page_size <= 0 ? 10 : Math.Min(page_size, Pagination.MaxPageSize);
++
+             var list = query
+                .Where(v => kw == null || v.Value.Contains(kw))
+                .OrderByDescending(v => v.Value)
+diff --git a/src/api/FastFrame.Application/Basis/User/UserService.cs b/src/api/FastFrame.Application/Basis/User/UserService.cs
+index 1ff8706..ee6c0cf 100644
+--- a/src/api/FastFrame.Application/Basis/User/UserService.cs
++++ b/src/api/FastFrame.Application/Basis/User/UserService.cs
+@@ -79,6 +79,8 @@ namespace FastFrame.Application.Basis
+ 
+             var dept_dic = await loader.GetService<DeptMemberService>().GetDeptViewModelsByUserIds(dto.Id);
+             dto.Depts = dept_dic.SelectMany(v => v.Value);
++
++            ClearSensitive(dto);
+         }
+ 
+         protected override async Task OnGetListing(IEnumerable<UserDto> dtos)
+@@ -93,12 +95,23 @@ namespace FastFrame.Application.Basis
+             {
+                 item.Roles = role_dic.TryGetValueOrDefault(item.Id);
+                 item.Depts = dept_dic.TryGetValueOrDefault(item.Id);
++                ClearSensitive(item);
+             }
+         }
+ 
++        /// <summary>
++        /// 清除不允许返回给客户端的敏感字段
++        /// </summary>
++        /// <param name="dto"></param>
++        private static void ClearSensitive(UserDto dto)
++        {
++            dto.Password = null;
++        }
++
+         protected override Task OnBeforeUpdate(User before, UserDto after)
+         {
+-            if (before.Password != after.Password)
++            /*出口已置空密码，只有客户端显式传入新密码时才重置，避免编辑用户时把密码改成非法值*/
++            if (!string.IsNullOrEmpty(after.Password) && before.Password != after.Password)
+             {
+                 before.Password = after.Password;
+                 before.GeneratePassword();
+diff --git a/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs b/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs
+index 5fd3e20..8ea7a32 100644
+--- a/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs
++++ b/src/api/FastFrame.Application/ExcelExport/ExcelExportProvider.cs
+@@ -9,6 +9,10 @@ namespace FastFrame.Application.ExcelExport
+ {
+     public class ExcelExportProvider(IModuleExportProvider moduleExportProvider, IEnumItemProvider enumItemService) : IExcelExportProvider
+     {
++        /// <summary>
++        /// 单次导出的最大行数
++        /// </summary>
++        private const int MaxExportRows = 50000;
+ 
+         /// <summary>
+         /// 生成要导出的列
+@@ -103,7 +107,7 @@ namespace FastFrame.Application.ExcelExport
+             using var package = new ExcelPackage();
+             var sh = package.Workbook.Worksheets.Add("sheet1");
+ 
+-            int rIndex = 1, cIndex = 1;
++            int rIndex = 1, cIndex = 1, dataRowCount = 0;
+             await foreach (var column in columns)
+             {
+                 sh.Cells[rIndex, cIndex++].Value = column.Title;
+@@ -115,6 +119,10 @@ namespace FastFrame.Application.ExcelExport
+ 
+                 foreach (var row in pageList.Data)
+                 {
++                    /*超过上限直接报错，不返回半成品文件*/
++                    if (++dataRowCount > MaxExportRows)
++                        throw new MsgException($"导出数据超过 {MaxExportRows} 行，请缩小筛选范围后重试");
++
+                     rIndex++;
+                     cIndex = 1;
+                     await foreach (var column in columns)
+diff --git a/src/api/FastFrame.Application/ExpandMethod.cs b/src/api/FastFrame.Application/ExpandMethod.cs
+index d5d398e..966ce65 100644
+--- a/src/api/FastFrame.Application/ExpandMethod.cs
++++ b/src/api/FastFrame.Application/ExpandMethod.cs
+@@ -36,19 +36,45 @@ namespace FastFrame.Application
+             };
+         }
+ 
++        /// <summary>
++        /// 排序字段白名单缓存(按类型)
++        /// </summary>
++        private static class SortProperties<T>
++        {
++            internal static readonly HashSet<string> Names =
++                typeof(T).GetProperties().Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        }
++
+         public static IQueryable<T> DynamicSort<T>(this IQueryable<T> query, string name, string mode)
+         {
+-            if (string.IsNullOrWhiteSpace(name))
++            /*排序字段与排序方式都来自客户端，必须按类型属性白名单过滤*/
++            var property_names = SortProperties<T>.Names;
++            if (string.IsNullOrWhiteSpace(mode))
++                mode = "desc";
++            mode = mode.ToLower() == "asc" ? "asc" : "desc";
++
++            var sorts = new List<string>();
++            if (!string.IsNullOrWhiteSpace(name))
+             {
+-                name = "Id";
++                foreach (var item in name.Split(',', StringSplitOptions.RemoveEmptyEntries))
++                {
++                    var parts = item.Split(' ', StringSplitOptions.RemoveEmptyEntries);
++                    if (parts.Length == 0 || !property_names.TryGetValue(parts[0], out var property_name))
++                        continue;
++
++                    var sort_mode = parts.Length > 1 && parts[1].ToLower() == "asc" ? "asc" : mode;
++                    sorts.Add($"{property_name} {sort_mode}");
++                }
+             }
+ 
+-            if (string.IsNullOrWhiteSpace(mode))
++            if (sorts.Count == 0)
+             {
+-                mode = "desc";
++                if (!property_names.TryGetValue("Id", out var id_name))
++                    return query;
++                sorts.Add($"{id_name} desc");
+             }
+ 
+-            return query.OrderBy($"{name} {mode}");
++            return query.OrderBy(string.Join(",", sorts));
+         }
+ 
+         public static IQueryable<T> DynamicQuery<T>(this IQueryable<T> query, params IQueryFilter<T>[] filters)
+@@ -120,6 +146,12 @@ namespace FastFrame.Application
+         /// </summary>
+         private static Expression<Func<TQueryModel, bool>> DefaultPredicate => v => true;
+ 
++        /// <summary>
++        /// 支持的比较方式白名单
++        /// </summary>
++        private static readonly HashSet<string> compareWhitelist =
++            new(["$", "in", "!in", "==", "!=", ">", ">=", "<", "<=", "like"], StringComparer.OrdinalIgnoreCase);
++
+         /// <summary>
+         /// 返回多级属性
+         /// </summary>
+@@ -152,11 +184,19 @@ namespace FastFrame.Application
+                 compare.IsNullOrWhiteSpace())
+                 return DefaultPredicate;
+ 
++            /*比较方式白名单，防止拼接任意表达式片段*/
++            if (!compareWhitelist.Contains(compare))
++                throw new MsgException("查询条件不合法");
++
+             var conds = name.Split(";,".ToArray(), StringSplitOptions.RemoveEmptyEntries);
+ 
+             if (!conds.Any())
+                 return DefaultPredicate;
+ 
++            /*字段必须是实体的可读属性(支持A.B多级)，否则拒绝*/
++            if (conds.Any(v => GetPropertyInfoByNames(typeof(TQueryModel), v) == null))
++                throw new MsgException("查询条件不合法");
++
+             var rIndex = 0;
+             var queryStr = string.Empty;
+             var values = Array.Empty<object>();
+diff --git a/src/api/FastFrame.Database/BaseEntityMapping.cs b/src/api/FastFrame.Database/BaseEntityMapping.cs
+index 4b5bfe4..6b983db 100644
+--- a/src/api/FastFrame.Database/BaseEntityMapping.cs
++++ b/src/api/FastFrame.Database/BaseEntityMapping.cs
+@@ -132,10 +132,10 @@ namespace FastFrame.Database
+                             propertyBuilder.HasMaxLength(200);
+                         }
+ 
+-                        /*长度超过4000时，改为不限长*/
++                        /*长度超过4000时，改为不限长(长文本类型)，不能改列名*/
+                         if (propertyBuilder.Metadata.GetMaxLength() >= 4000)
+                         {
+-                            propertyBuilder.HasColumnName("nvarchar(max)");
++                            propertyBuilder.HasColumnType("longtext");
+                         }
+                     }
+                 }
+diff --git a/src/api/FastFrame.Infrastructure/PageList.cs b/src/api/FastFrame.Infrastructure/PageList.cs
+index 1fe4082..bcc39bf 100644
+--- a/src/api/FastFrame.Infrastructure/PageList.cs
++++ b/src/api/FastFrame.Infrastructure/PageList.cs
+@@ -1,5 +1,6 @@
+ ﻿using Newtonsoft.Json;
+ using Newtonsoft.Json.Linq;
++using System;
+ using System.Collections.Generic;
+ 
+ 
+@@ -38,6 +39,11 @@ namespace FastFrame.Infrastructure
+     /// </summary>
+     public class Pagination : IPagination
+     {
++        /// <summary>
++        /// 每页数量的上限
++        /// </summary>
++        public const int MaxPageSize = 200;
++
+         private int _pageIndex = 1;
+         private int _pageSize = 10;
+ 
+@@ -49,7 +55,7 @@ namespace FastFrame.Infrastructure
+         /// <summary>
+         /// 每页数量
+         /// </summary>
+-        public int PageSize { get => _pageSize < 0 ? 10 : _pageSize; set => _pageSize = value; }
++        public int PageSize { get => _pageSize <= 0 ? 10 : Math.Min(_pageSize, MaxPageSize); set => _pageSize = value; }
+ 
+         /// <summary>
+         /// 模糊条件
+diff --git a/src/api/FastFrame.Infrastructure/RSAOperate/RSAProvider.cs b/src/api/FastFrame.Infrastructure/RSAOperate/RSAProvider.cs
+index 0201570..4b556f9 100644
+--- a/src/api/FastFrame.Infrastructure/RSAOperate/RSAProvider.cs
++++ b/src/api/FastFrame.Infrastructure/RSAOperate/RSAProvider.cs
+@@ -23,8 +23,18 @@ namespace FastFrame.Infrastructure.RSAOperate
+ 
+         private void Init(RSAConfig rSAConfig)
+         {
+-            var privateKey = File.ReadAllText(IResourceProvider.GetRuntimeDirectory(rSAConfig.PrivateKeyFileName));
+-            PublicKey = File.ReadAllText(IResourceProvider.GetRuntimeDirectory(rSAConfig.PublicKeyFileName));
++            if (rSAConfig.PrivateKeyFileName.IsNullOrWhiteSpace())
++                throw new InvalidOperationException("rsaConfig:privateKeyFileName 未配置，请由部署侧注入私钥路径");
++
++            var private_key_path = IResourceProvider.GetRuntimeDirectory(rSAConfig.PrivateKeyFileName);
++            var public_key_path = IResourceProvider.GetRuntimeDirectory(rSAConfig.PublicKeyFileName);
++            if (!File.Exists(private_key_path))
++                throw new InvalidOperationException($"未找到RSA私钥文件:{private_key_path}，请检查rsaConfig:privateKeyFileName配置");
++            if (!File.Exists(public_key_path))
++                throw new InvalidOperationException($"未找到RSA公钥文件:{public_key_path}，请检查rsaConfig:publicKeyFileName配置");
++
++            var privateKey = File.ReadAllText(private_key_path);
++            PublicKey = File.ReadAllText(public_key_path);
+ 
+             rsa?.Dispose();
+             rsa = new RSAHelper(RSAType.RSA2, Encoding.UTF8, privateKey, PublicKey);
+diff --git a/src/api/FastFrame.WebHost/Controllers/CommonController.cs b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
+index 1ba3dd1..04b400b 100644
+--- a/src/api/FastFrame.WebHost/Controllers/CommonController.cs
++++ b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
+@@ -27,20 +27,10 @@ namespace FastFrame.WebHost.Controllers
+         [HttpGet]
+         public IEnumerable<string> Get(int count = 1)
+         {
++            count = Math.Clamp(count, 1, 100);
+             return Enumerable.Range(1, count).Select(x => IdGenerate.NetId());
+         }
+ 
+-        /// <summary>
+-        /// 生成密码
+-        /// </summary> 
+-        [HttpGet("{pwd}")]
+-        public KeyValuePair<string, string> MakePassword(string pwd)
+-        {
+-            var user = new User();
+-            user.GeneratePassword(pwd);
+-            return new KeyValuePair<string, string>(user.EncryptionKey, user.Password);
+-        }
+-
+         /// <summary>
+         /// 获取模块结构
+         /// </summary>
+diff --git a/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj b/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj
+index 0509862..9849aae 100644
+--- a/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj
++++ b/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj
+@@ -81,7 +81,7 @@
+ 
+ 	<ItemGroup>
+ 		<None Update="privateKey.key">
+-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
++		  <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+ 		</None>
+ 		<None Update="publicKey.key">
+ 		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+diff --git a/src/api/FastFrame.WebHost/Hubs/MessageHub.cs b/src/api/FastFrame.WebHost/Hubs/MessageHub.cs
+index d345595..e7b3695 100644
+--- a/src/api/FastFrame.WebHost/Hubs/MessageHub.cs
++++ b/src/api/FastFrame.WebHost/Hubs/MessageHub.cs
+@@ -4,6 +4,7 @@ using FastFrame.Infrastructure.Identity;
+ using FastFrame.Infrastructure.MessageQueue;
+ using Microsoft.AspNetCore.SignalR;
+ using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.Logging;
+ using System;
+ using System.Collections.Generic;
+ using System.Linq;
+@@ -11,8 +12,12 @@ using System.Threading.Tasks;
+ 
+ namespace FastFrame.WebHost.Hubs
+ {
+-    public class MessageHub(ICacheProvider cacheProvider, IMessageQueue messageQueue, IIdentityManager identityManager) : Hub
++    public class MessageHub(ICacheProvider cacheProvider, IMessageQueue messageQueue, IIdentityManager identityManager, ILogger<MessageHub> logger) : Hub
+     {
++        /// <summary>
++        /// 客户端上行消息的长度上限(64KB)
++        /// </summary>
++        private const int MaxClientMessageLength = 64 * 1024;
+ 
+         /// <summary>
+         /// 客户端发送给服务端的消息
+@@ -20,8 +25,21 @@ namespace FastFrame.WebHost.Hubs
+         /// <param name="msg"></param>
+         /// <returns></returns>
+         public async Task ClientResponse(string msg)
+-        { 
+-            await messageQueue.PublishAsync(IMessageQueue.Client2ServiceMessage, msg); 
++        {
++            /*只有通过身份校验的连接才能向消息总线发布*/
++            if (Context.GetHttpContext()?.Items[ConstValuePool.Token_Name] is not CurrUser)
++            {
++                Context.Abort();
++                return;
++            }
++
++            if (msg != null && msg.Length > MaxClientMessageLength)
++            {
++                logger.LogWarning("客户端消息超过长度上限，已丢弃。connectionId:{ConnectionId},长度:{Length}", Context.ConnectionId, msg.Length);
++                return;
++            }
++
++            await messageQueue.PublishAsync(IMessageQueue.Client2ServiceMessage, msg);
+         }
+ 
+ 
+@@ -32,26 +50,23 @@ namespace FastFrame.WebHost.Hubs
+             var request = Context.GetHttpContext().Request;
+             var token = request.Cookies[ConstValuePool.Token_Name];
+             if (token.IsNullOrWhiteSpace())
+-                return;
+-
+-            var user = token.FromBase64().ToObject<CurrUser>();
+-            if(!await identityManager.ExistsTokenAsync(user.ToKen, Context.GetHttpContext().Connection.RemoteIpAddress))
+             {
+-                await Clients.Caller.SendAsync("client.identity.expiration", "身份认证失败[IP地址不对]！!");
++                /*不允许匿名连接*/
+                 Context.Abort();
+                 return;
+             }
+ 
+-            if (user == null)
++            var user = token.FromBase64().ToObject<CurrUser>();
++            if (user == null || !await identityManager.ExistsTokenAsync(user.ToKen, Context.GetHttpContext().Connection.RemoteIpAddress))
+             {
+-                await Clients.Caller.SendAsync("client.identity.expiration", "身份认证失败！!");
++                await Clients.Caller.SendAsync("client.identity.expiration", "身份认证失败[IP地址不对]！!");
+                 Context.Abort();
+                 return;
+             }
+ 
+             Context.GetHttpContext().Items.Add(ConstValuePool.Token_Name, user);
+             await UpdateUserState(user.Id, values => values.Add(connectionId));
+-            await Clients.Caller.SendAsync("client.onConnected", "signalR身份认证成功!"); 
++            await Clients.Caller.SendAsync("client.onConnected", "signalR身份认证成功!");
+         }
+ 
+         private async Task UpdateUserState(string userId, Action<List<string>> action)
+diff --git a/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
+index 37e76a6..535b8a5 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
+@@ -58,24 +58,12 @@ namespace FastFrame.WebHost.Middleware
+             catch (Exception ex)
+             {
+                 context.Response.StatusCode = 500;
+-
+-#if DEBUG
+                 await context.Response.WriteJsonAsync(new
+                 {
+                     Message = "出现了点小问题啦。。请联系管理员。。",
+                     Code = -1,
+                     log_id
+                 });
+-
+-#else
+-                await context.Response.WriteJsonAsync(new
+-                {
+-                    ex.Message,
+-                    ex.StackTrace,
+-                    Code = -1,
+-                    log_id
+-                });
+-#endif
+                 logger.LogError(ex, $"log_id:{log_id},{ex.Message}");
+             }
+         }
+diff --git a/src/api/FastFrame.WebHost/Middleware/HangfireDashboardAuthorizationFilter.cs b/src/api/FastFrame.WebHost/Middleware/HangfireDashboardAuthorizationFilter.cs
+new file mode 100644
+index 0000000..bf97701
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Middleware/HangfireDashboardAuthorizationFilter.cs
+@@ -0,0 +1,19 @@
++﻿using FastFrame.Infrastructure.Interface;
++using Hangfire;
++using Hangfire.Dashboard;
++using Microsoft.Extensions.DependencyInjection;
++
++namespace FastFrame.WebHost.Middleware
++{
++    /// <summary>
++    /// Hangfire面板授权过滤器：仅管理员可访问
++    /// </summary>
++    public class HangfireDashboardAuthorizationFilter : IDashboardAuthorizationFilter
++    {
++        public bool Authorize(DashboardContext context)
++        {
++            var curr = context.GetHttpContext()?.RequestServices?.GetService<IApplicationSession>()?.CurrUser;
++            return curr?.IsAdmin == true;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+index 78b7451..67ef162 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+@@ -10,6 +10,7 @@ using System.Text;
+ using System.Text.RegularExpressions;
+ using System.Threading.Tasks;
+ using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Interface;
+ using System.Collections.Generic;
+ using Microsoft.EntityFrameworkCore.Diagnostics;
+ using System;
+@@ -32,6 +33,21 @@ namespace FastFrame.WebHost.Middleware
+         private readonly FileExtensionContentTypeProvider provider = new();
+         private static readonly string[] value = ["public,max-age=31536000"];
+ 
++        /// <summary>
++        /// 分片上传最大分片数
++        /// </summary>
++        private const int MaxChunkFiles = 10000;
++
++        /// <summary>
++        /// 合并锁重试次数
++        /// </summary>
++        private const int LockRetryCount = 30;
++
++        /// <summary>
++        /// 合并锁重试间隔
++        /// </summary>
++        private static readonly TimeSpan LockRetryInterval = TimeSpan.FromMilliseconds(200);
++
+         public async Task Invoke(HttpContext context)
+         {
+             var path = context.Request.Path;
+@@ -39,7 +55,21 @@ namespace FastFrame.WebHost.Middleware
+             bool has_download = downloadPathRegex.IsMatch(path.Value),
+ 
+                 /*判断是否请求缩略图的请求*/
+-                has_thumbnail = thumbnailPathRegex.IsMatch(path.Value);
++                has_thumbnail = thumbnailPathRegex.IsMatch(path.Value),
++
++                /*判断是否上传的请求*/
++                has_upload = path.HasValue && reqPathRegex.IsMatch(path.Value),
++
++                /*判断是否分片上传的请求*/
++                has_big_upload = path.HasValue && reqBigPathRegex.IsMatch(path.Value);
++
++            /*资源上传/下载必须登录，中间件注册在授权管线之前，只能在此自行取会话*/
++            if ((has_download || has_thumbnail || has_upload || has_big_upload) &&
++                context.RequestServices.GetService<IApplicationSession>()?.CurrUser == null)
++            {
++                await Unauthorized(context);
++                return;
++            }
+ 
+             /*响应下载*/
+             if (path.HasValue && (has_download || has_thumbnail))
+@@ -127,9 +157,20 @@ namespace FastFrame.WebHost.Middleware
+             }
+ 
+             /*响应上传*/
+-            if (path.HasValue && reqPathRegex.IsMatch(path.Value))
++            if (has_upload)
+             {
+                 var resourceStoreProvider = context.RequestServices.GetService<IResourceStoreProvider>();
++
++                /*先整体校验大小，避免超限时留下半个批次*/
++                foreach (var file in context.Request.Form.Files)
++                {
++                    if (file.Length > options.Value.FileSizeLimit)
++                    {
++                        await BidRequest(context, $"文件{file.FileName}超过单文件上限{options.Value.FileSizeLimit / 1024 / 1024}MB");
++                        return;
++                    }
++                }
++
+                 var resultList = new List<IResourceInfo>();
+                 foreach (var file in context.Request.Form.Files)
+                 {
+@@ -144,7 +185,7 @@ namespace FastFrame.WebHost.Middleware
+             }
+ 
+             /*响应大文件上传*/
+-            if (path.HasValue && reqBigPathRegex.IsMatch(path.Value))
++            if (has_big_upload)
+             {
+                 /*文件的id*/
+                 var file_id = reqBigPathRegex.Match(path.Value).Groups["file_id"].Value;
+@@ -153,6 +194,11 @@ namespace FastFrame.WebHost.Middleware
+                 if (context.Request.Method == HttpMethods.Post && file_id.IsNullOrWhiteSpace())
+                 {
+                     var fileMetadata = await context.Request.ReadFromJsonAsync<FileMetadata>();
++                    if (fileMetadata == null || fileMetadata.TotalChunkFiles <= 0 || fileMetadata.TotalChunkFiles > MaxChunkFiles)
++                    {
++                        await BidRequest(context, $"分片数量不合法，上限为{MaxChunkFiles}个");
++                        return;
++                    }
+                     fileMetadata.ComplateIndexs = new bool[fileMetadata.TotalChunkFiles];
+ 
+                     /*最终文件*/
+@@ -224,7 +270,11 @@ namespace FastFrame.WebHost.Middleware
+                     targetStream.Close();
+ 
+                     /*更新文件各分片的上传状态*/
+-                    await TryExistsComplateAndMergeFiles(file_id, dir_path, file_index, file_name);
++                    if (!await TryExistsComplateAndMergeFiles(file_id, dir_path, file_index, file_name, context.RequestAborted))
++                    {
++                        await ServiceUnavailable(context, "文件正在合并，请稍后重试");
++                        return;
++                    }
+ 
+                     context.Response.StatusCode = 200;
+                     return;
+@@ -247,20 +297,23 @@ namespace FastFrame.WebHost.Middleware
+         /// <param name="dir_path"></param>
+         /// <param name="file_index"></param>
+         /// <param name="dest_file_name"></param>
+-        /// <returns></returns>
+-        private async Task TryExistsComplateAndMergeFiles(string file_id, string dir_path, int file_index, string dest_file_name)
++        /// <param name="cancellationToken"></param>
++        /// <returns>是否取得合并锁</returns>
++        private async Task<bool> TryExistsComplateAndMergeFiles(string file_id, string dir_path, int file_index, string dest_file_name, CancellationToken cancellationToken)
+         {
+             FileMetadata metadata;
+-            ILockHolder lockHolder;
++            ILockHolder lockHolder = null;
+             var metadata_file = new FileInfo(Path.Combine(dir_path, "metadata.json"));
+ 
+-            /*循环不断的获取锁*/
+-            while (true)
++            /*有界重试获取锁，避免无限等待占住请求线程*/
++            for (var i = 0; i < LockRetryCount && lockHolder == null; i++)
+             {
+-                lockHolder = await lockFacatory.TryCreateLockAsync(file_id, TimeSpan.FromSeconds(2));
+-                if (lockHolder != null)
+-                    break;
++                if (cancellationToken.IsCancellationRequested)
++                    return false;
++                lockHolder = await lockFacatory.TryCreateLockAsync(file_id, LockRetryInterval);
+             }
++            if (lockHolder == null)
++                return false;
+ 
+             /*更新完成情况*/
+             using (lockHolder)
+@@ -273,7 +326,7 @@ namespace FastFrame.WebHost.Middleware
+ 
+             /*检查是不是全部的分片都上传了*/
+             if (metadata.ComplateIndexs.Any(v => !v))
+-                return;
++                return true;
+ 
+             /*合并分片文件到最终文件*/
+             var source_files = metadata_file.Directory.GetFiles("*.chunk");
+@@ -286,13 +339,11 @@ namespace FastFrame.WebHost.Middleware
+                 var chunk_name = Path.Combine(dir_path, $"{i}.chunk");
+                 using var read_stream = File.OpenRead(chunk_name);
+ 
+-                while (true)
++                read_bytes = await read_stream.ReadAsync(buffer.AsMemory(0, 1024));
++                while (read_bytes > 0)
+                 {
+-                    read_bytes = await read_stream.ReadAsync(buffer.AsMemory(0, 1024));
+-                    if (read_bytes == 0)
+-                        break;
+-
+                     await write_stream.WriteAsync(buffer.AsMemory(0, read_bytes));
++                    read_bytes = await read_stream.ReadAsync(buffer.AsMemory(0, 1024));
+                 }
+             }
+ 
+@@ -306,6 +357,7 @@ namespace FastFrame.WebHost.Middleware
+                     throw new MsgException("MD5不相等！");
+             }
+ #endif
++            return true;
+         }
+ 
+         /// <summary>
+@@ -342,6 +394,41 @@ namespace FastFrame.WebHost.Middleware
+                 Message = msg
+             });
+         }
++
++        /// <summary>
++        /// 响应401
++        /// </summary>
++        /// <param name="context"></param>
++        /// <returns></returns>
++        private static async Task Unauthorized(HttpContext context)
++        {
++            context.Response.StatusCode = 401;
++            context.Response.ContentType = "application/json";
++
++            await context.Response.WriteJsonAsync(new
++            {
++                Code = 401,
++                Message = "未登录"
++            });
++        }
++
++        /// <summary>
++        /// 响应503
++        /// </summary>
++        /// <param name="context"></param>
++        /// <param name="msg"></param>
++        /// <returns></returns>
++        private static async Task ServiceUnavailable(HttpContext context, string msg)
++        {
++            context.Response.StatusCode = 503;
++            context.Response.ContentType = "application/json";
++
++            await context.Response.WriteJsonAsync(new
++            {
++                Code = 503,
++                Message = msg
++            });
++        }
+     }
+ 
+ 
+@@ -389,5 +476,10 @@ namespace FastFrame.WebHost.Middleware
+         /// 不需要编码的文件类型
+         /// </summary>
+         public string UnwantedEncryptionFileNameRegex { get; set; }
++
++        /// <summary>
++        /// 单个上传文件的大小上限(字节)，默认10MB
++        /// </summary>
++        public long FileSizeLimit { get; set; } = 10485760;
+     }
+ }
+diff --git a/src/api/FastFrame.WebHost/Middleware/SecurityHeadersMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/SecurityHeadersMiddleware.cs
+new file mode 100644
+index 0000000..88174ef
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Middleware/SecurityHeadersMiddleware.cs
+@@ -0,0 +1,29 @@
++﻿using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.Configuration;
++using System.Threading.Tasks;
++
++namespace FastFrame.WebHost.Middleware
++{
++    /// <summary>
++    /// 安全响应头中间件
++    /// </summary>
++    /// <remarks>
++    /// 必须在静态文件中间件之前注册，保证 API、静态资源与 SPA 首页都带上响应头
++    /// </remarks>
++    public class SecurityHeadersMiddleware(RequestDelegate next, IConfiguration configuration)
++    {
++        /// <summary>
++        /// 是否允许被iframe嵌入
++        /// </summary>
++        private readonly string frameOptions = configuration.GetValue<string>("Security:FrameOptions") ?? "DENY";
++
++        public async Task Invoke(HttpContext context)
++        {
++            var headers = context.Response.Headers;
++            headers["X-Content-Type-Options"] = "nosniff";
++            headers["X-Frame-Options"] = frameOptions;
++            headers["Referrer-Policy"] = "no-referrer";
++            await next(context);
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs b/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
+index 18e601b..dddb97f 100644
+--- a/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
+@@ -61,6 +61,9 @@ namespace FastFrame.WebHost.Privder
+             {
+                 Expires = new DateTimeOffset(DateTime.Now.AddDays(1)),
+                 HttpOnly = true,
++                /*内网HTTP部署下不能强制Secure，否则Cookie会被丢弃*/
++                Secure = httpContextAccessor.HttpContext.Request.IsHttps,
++                SameSite = SameSiteMode.Lax,
+                 //Domain = ".localhost",
+                 Path = "/",
+             });
+@@ -70,7 +73,13 @@ namespace FastFrame.WebHost.Privder
+         {
+             if (CurrUser != null)
+             {
+-                httpContextAccessor.HttpContext.Response.Cookies.Delete(ConstValuePool.Token_Name);
++                httpContextAccessor.HttpContext.Response.Cookies.Delete(ConstValuePool.Token_Name, new CookieOptions()
++                {
++                    Secure = httpContextAccessor.HttpContext.Request.IsHttps,
++                    SameSite = SameSiteMode.Lax,
++                    Path = "/",
++                });
++                memoryCache.Remove(MakeIdentityCacheKey(CurrUser.ToKen));
+                 httpContextAccessor.HttpContext.RequestServices.GetService<IIdentityManager>().SetTokenFailure(CurrUser.ToKen);
+             }
+         }
+@@ -89,11 +98,19 @@ namespace FastFrame.WebHost.Privder
+                 identity = headerValue.First();
+             if (identity.IsNullOrWhiteSpace() && request.Cookies.TryGetValue(ConstValuePool.Token_Name, out var cookieValue))
+                 identity = cookieValue;
+-            if (identity.IsNullOrWhiteSpace() && request.Query.TryGetValue(ConstValuePool.Token_Name, out var queryValue))
+-                identity = queryValue.First();
+             return identity;
+         }
+ 
++        /// <summary>
++        /// 令牌校验通过结果的进程内缓存时长
++        /// </summary>
++        private static readonly TimeSpan IdentityCacheExpiration = TimeSpan.FromSeconds(30);
++
++        private string MakeIdentityCacheKey(string token)
++        {
++            return $"identity_ok:{token}:{GetIPAddress()}";
++        }
++
+         /// <summary>
+         /// 获取当前连接的IP
+         /// </summary>
+@@ -110,8 +127,17 @@ namespace FastFrame.WebHost.Privder
+             {
+                 var curr = identity.FromBase64().ToObject<CurrUser>();
+                 if (curr != null)
+-                    if (await httpContextAccessor.HttpContext.RequestServices.GetService<IIdentityManager>().ExistsTokenAsync(curr.ToKen, GetIPAddress()))
++                {
++                    /*令牌校验结果做30秒进程内缓存，避免每个请求查一次库*/
++                    var cache_key = MakeIdentityCacheKey(curr.ToKen);
++                    if (memoryCache.TryGetValue(cache_key, out _))
+                         CurrUser = curr;
++                    else if (await httpContextAccessor.HttpContext.RequestServices.GetService<IIdentityManager>().ExistsTokenAsync(curr.ToKen, GetIPAddress()))
++                    {
++                        memoryCache.Set(cache_key, true, IdentityCacheExpiration);
++                        CurrUser = curr;
++                    }
++                }
+             }
+ 
+             var host = GetHost();
+diff --git a/src/api/FastFrame.WebHost/Privder/ApplicationInitialProvider.cs b/src/api/FastFrame.WebHost/Privder/ApplicationInitialProvider.cs
+index 7176aa3..445f7e6 100644
+--- a/src/api/FastFrame.WebHost/Privder/ApplicationInitialProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/ApplicationInitialProvider.cs
+@@ -12,6 +12,7 @@ using Microsoft.Extensions.Caching.Memory;
+ using Microsoft.Extensions.DependencyInjection;
+ using Microsoft.Extensions.Logging;
+ using System;
++using System.Linq;
+ using System.Reflection;
+ using System.Threading.Tasks;
+ 
+@@ -43,14 +44,18 @@ namespace FastFrame.WebHost.Privder
+                 logger.LogError(ex, "注册类型管理失败！");
+             }
+ 
+-            /*数据库迁移*/
++            /*数据库迁移：只做只读检查，迁移由部署流程执行，应用启动不执行DDL*/
+             try
+             {
+-                await serviceProvider.GetService<DataBase>().Database.MigrateAsync();
++                var pending_migrations = (await serviceProvider.GetService<DataBase>().Database.GetPendingMigrationsAsync()).ToArray();
++                if (pending_migrations.Length > 0)
++                    logger.LogWarning("检测到 {Count} 个未应用迁移，需由部署流程执行：{Migrations}",
++                        pending_migrations.Length,
++                        string.Join(",", pending_migrations));
+             }
+             catch (Exception ex)
+             {
+-                logger.LogError(ex, "数据库迁移失败！");
++                logger.LogError(ex, "检查未应用迁移失败！");
+             }
+ 
+             /*缓存多租户信息*/
+diff --git a/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs b/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
+index 8269b4c..9c483a8 100644
+--- a/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
+@@ -74,7 +74,8 @@ namespace FastFrame.WebHost.Privder
+         /// <returns></returns>
+         public async Task<string> WriteAsync(Stream stream, string input_file_name, string content_type)
+         {
+-            var store_file_name = input_file_name;
++            /*文件名来自客户端，只取文件名部分，防止目录穿越*/
++            var store_file_name = Path.GetFileName(input_file_name);
+             store_file_name = store_file_name.CheckIsNullOrWhiteSpace(Path.GetRandomFileName());
+             var file_extension = Path.GetExtension(store_file_name);
+             file_extension = file_extension.CheckIsNullOrWhiteSpace(".obj");
+@@ -99,6 +100,11 @@ namespace FastFrame.WebHost.Privder
+ 
+             var file_info = new FileInfo(file_full_path);
+ 
++            /*最终路径必须在基础目录内*/
++            var base_absolute_path = new DirectoryInfo(IResourceProvider.GetRuntimeDirectory(base_path)).FullName;
++            if (!file_info.FullName.StartsWith(base_absolute_path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
++                throw new MsgException("文件名不合法");
++
+             if (!file_info.Directory.Exists)
+                 file_info.Directory.Create();
+ 
+diff --git a/src/api/FastFrame.WebHost/Program.cs b/src/api/FastFrame.WebHost/Program.cs
+index a9f753f..986e814 100644
+--- a/src/api/FastFrame.WebHost/Program.cs
++++ b/src/api/FastFrame.WebHost/Program.cs
+@@ -81,14 +81,16 @@ services.Configure<IISServerOptions>(options =>
+ {
+     options.AutomaticAuthentication = false;
+ });
++/*请求体上限：由配置驱动，默认40MB（4倍单文件上传上限）*/
++var maxRequestBodySize = Configuration.GetValue<long?>("ResourceOption:MaxRequestBodySize") ?? 41943040;
+ services.Configure<KestrelServerOptions>(options =>
+ {
+-    options.Limits.MaxRequestBodySize = long.MaxValue;
++    options.Limits.MaxRequestBodySize = maxRequestBodySize;
+ });
+ services.Configure<FormOptions>(x =>
+ {
+-    x.ValueLengthLimit = int.MaxValue;
+-    x.MultipartBodyLengthLimit = int.MaxValue; // In case of multipart
++    x.ValueLengthLimit = (int)maxRequestBodySize;
++    x.MultipartBodyLengthLimit = maxRequestBodySize; // In case of multipart
+ });
+ 
+ 
+@@ -151,8 +153,8 @@ services
+     .AddHttpContextAccessor()
+     .AddDbContextPool<FastFrame.Database.DataBase>(o =>
+     {
+-        o.EnableDetailedErrors();
+-        o.EnableSensitiveDataLogging();
++        o.EnableDetailedErrors(builder.Environment.IsDevelopment());
++        o.EnableSensitiveDataLogging(builder.Environment.IsDevelopment());
+         var conn_str = Configuration.GetConnectionString(ConnectionName);
+         o.UseMySQL(conn_str,
+                    opt =>
+@@ -286,6 +288,21 @@ if (app.Environment.IsDevelopment())
+     app.UseDeveloperExceptionPage();
+ }
+ 
++/*安全响应头：必须早于静态文件，保证静态资源与SPA首页都带头*/
++app.UseMiddleware<SecurityHeadersMiddleware>();
++
++/*非开发环境启用HSTS*/
++if (!app.Environment.IsDevelopment())
++{
++    app.UseHsts();
++}
++
++/*HTTPS强制跳转：TLS常在上游网关终止，默认关闭，按部署情况开启*/
++if (Configuration.GetValue<bool>("Security:EnforceHttps"))
++{
++    app.UseHttpsRedirection();
++}
++
+ #if DEBUG
+ /*注册swagger*/
+ app.UseSwagger();
+@@ -336,6 +353,10 @@ app.MapGet("/a/b/{c}", (int c) =>
+ app.UseMiddleware<ResourceMiddleware>();
+ 
+ /*将资源暴露出去*/
++var inlineFileExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
++{
++    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".pdf"
++};
+ app.UseStaticFiles(new StaticFileOptions
+ {
+     FileProvider = new PhysicalFileProvider(root_dir.FullName),
+@@ -343,6 +364,13 @@ app.UseStaticFiles(new StaticFileOptions
+     ServeUnknownFileTypes = true,
+     DefaultContentType = "application/octet-stream",
+     HttpsCompression = Microsoft.AspNetCore.Http.Features.HttpsCompressionMode.Default,
++    OnPrepareResponse = ctx =>
++    {
++        ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
++        /*非内联白名单的类型一律强制下载，避免同源执行脚本*/
++        if (!inlineFileExtensions.Contains(Path.GetExtension(ctx.File.Name)))
++            ctx.Context.Response.Headers.ContentDisposition = "attachment; filename*=UTF-8''" + Uri.EscapeDataString(ctx.File.Name);
++    }
+ });
+ 
+ /*异步处理中间件*/
+@@ -360,7 +388,16 @@ app.UseMiddleware<PermissionMiddleware>();
+ /*注册终结点*/
+ app.MapHub<MessageHub>("/hub/message");
+ app.MapControllers();
+-app.MapHangfireDashboard();
++app.MapHangfireDashboard("/hangfire", new DashboardOptions
++{
++    Authorization = [new HangfireDashboardAuthorizationFilter()]
++});
++
++/*SPA回退：深链刷新返回index.html，后端路径保持404*/
++app.MapFallback("/api/{**slug}", () => Results.StatusCode(404));
++app.MapFallback("/hub/{**slug}", () => Results.StatusCode(404));
++app.MapFallback("/files/{**slug}", () => Results.StatusCode(404));
++app.MapFallbackToFile("index.html");
+ 
+ 
+ 
+diff --git a/src/api/FastFrame.WebHost/appsettings.Development.json b/src/api/FastFrame.WebHost/appsettings.Development.json
+index e203e94..29629a7 100644
+--- a/src/api/FastFrame.WebHost/appsettings.Development.json
++++ b/src/api/FastFrame.WebHost/appsettings.Development.json
+@@ -5,5 +5,8 @@
+       "System": "Information",
+       "Microsoft": "Information"
+     }
++  },
++  "rsaConfig": {
++    "privateKeyFileName": "./privateKey.key"
+   }
+ }
+diff --git a/src/api/FastFrame.WebHost/appsettings.json b/src/api/FastFrame.WebHost/appsettings.json
+index 8a3e1a8..3448afc 100644
+--- a/src/api/FastFrame.WebHost/appsettings.json
++++ b/src/api/FastFrame.WebHost/appsettings.json
+@@ -1,12 +1,16 @@
+ {
+   "Logging": {
+     "LogLevel": {
+-      "Default": "Debug",
++      "Default": "Warning",
+       "Microsoft": "Information",
+       "Hangfire": "Information"
+     }
+   },
+   "AllowedHosts": "*",
++  "Security": {
++    "FrameOptions": "DENY",
++    "EnforceHttps": false
++  },
+   "ConnectionStrings": {
+     "Local_Mysql": "server=localhost;database=db_FastFrame;user=root;password=;port=3306;Allow User Variables=True",
+     "RedisConnection": "localhost,channelPrefix=f:,defaultDatabase=0"
+@@ -14,6 +18,7 @@
+   "ResourceOption": {
+     "BasePath": "../../../files",
+     "FileSizeLimit": 10485760,
++    "MaxRequestBodySize": 41943040,
+     "DownLoadPathRegexText": "/resources/download/(?<resource_id>[^/]+)[/]?(?<resource_name>.*)",
+     "ThumbnailPathRegexText": "/resources/thumbnail/(?<resource_id>[^/]+)[/]?(?<resource_name>.*)",
+     "UploadPathRegexText": "/resources/upload",
+@@ -21,7 +26,7 @@
+     "UnwantedEncryptionFileNameRegex": "(\\.txt)|(\\.png)|(\\.jpg)|(\\.mp4)"
+   },
+   "rsaConfig": {
+-    "privateKeyFileName": "./privateKey.key",
++    "privateKeyFileName": "",
+     "publicKeyFileName": "./publicKey.key"
+   },
+   "IdentityConfig": {
+diff --git a/src/api/FastFrame.WebHost/log4net.config b/src/api/FastFrame.WebHost/log4net.config
+index 7679800..b47ff3e 100644
+--- a/src/api/FastFrame.WebHost/log4net.config
++++ b/src/api/FastFrame.WebHost/log4net.config
+@@ -8,8 +8,10 @@
+ 		<encoding value="utf-8" />
+ 		<preserveLogFileNameExtension value="true" />
+ 		<appendToFile value="true" />
+-		<rollingStyle value="Date" />
++		<rollingStyle value="Composite" />
+ 		<datePattern value="yyyyMMdd" />
++		<maxSizeRollBackups value="10" />
++		<maximumFileSize value="20MB" />
+ 		<layout type="log4net.Layout.PatternLayout">
+ 			<conversionPattern value="%date [%thread] %-5level %logger - %message&#13;&#10;" />
+ 		</layout>
+@@ -23,8 +25,10 @@
+ 		<encoding value="utf-8" />
+ 		<preserveLogFileNameExtension value="true" />
+ 		<appendToFile value="true" />
+-		<rollingStyle value="Date" />
++		<rollingStyle value="Composite" />
+ 		<datePattern value="yyyyMMdd" />
++		<maxSizeRollBackups value="10" />
++		<maximumFileSize value="20MB" />
+ 		<layout type="log4net.Layout.PatternLayout">
+ 			<conversionPattern value="%date [%thread] %-5level %logger - %message&#13;&#10;" />
+ 		</layout>
+@@ -38,8 +42,10 @@
+ 		<encoding value="utf-8" />
+ 		<preserveLogFileNameExtension value="true" />
+ 		<appendToFile value="true" />
+-		<rollingStyle value="Date" />
++		<rollingStyle value="Composite" />
+ 		<datePattern value="yyyyMMdd" />
++		<maxSizeRollBackups value="10" />
++		<maximumFileSize value="20MB" />
+ 		<layout type="log4net.Layout.PatternLayout">
+ 			<conversionPattern value="%date [%thread] %-5level %logger - %message&#13;&#10;" />
+ 		</layout>
+@@ -53,8 +59,10 @@
+ 		<encoding value="utf-8" />
+ 		<preserveLogFileNameExtension value="true" />
+ 		<appendToFile value="true" />
+-		<rollingStyle value="Date" />
++		<rollingStyle value="Composite" />
+ 		<datePattern value="yyyyMMdd" />
++		<maxSizeRollBackups value="10" />
++		<maximumFileSize value="20MB" />
+ 		<layout type="log4net.Layout.PatternLayout">
+ 			<conversionPattern value="%date %logger - %message&#13;&#10;" />
+ 		</layout>
+@@ -68,8 +76,10 @@
+     <encoding value="utf-8" />
+     <preserveLogFileNameExtension value="true" />
+     <appendToFile value="true" />
+-    <rollingStyle value="Date" />
++    <rollingStyle value="Composite" />
+     <datePattern value="yyyyMMdd" />
++    <maxSizeRollBackups value="10" />
++    <maximumFileSize value="20MB" />
+     <layout type="log4net.Layout.PatternLayout">
+       <conversionPattern value="%date [%thread] %-5level %logger - %message&#13;&#10;" />
+     </layout>

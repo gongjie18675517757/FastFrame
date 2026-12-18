@@ -24,7 +24,7 @@
                 :disabled="disabled"
                 @change="handleInput(v, $event)"
                 hide-details
-                dense
+                density="compact"
                 style="display: inline-block; margin-top: 0px; padding-top: 0px"
               ></v-checkbox>
             </td>

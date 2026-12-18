@@ -15,7 +15,7 @@ namespace FastFrame.CodeGenerate.Build
     {
         public override string BuildName => "Vue页面";
 
-        public override string TargetPath => $@"{Directory.GetParent(this.SolutionDir).Parent}\admin\vue-admin\src\views";  
+        public override string TargetPath => Path.Combine(Directory.GetParent(this.SolutionDir).Parent.FullName, "admin", "vue-admin", "src", "views");
 
         public override IEnumerable<BuildTarget> Build(params string[] targetNames)
         {
@@ -34,7 +34,7 @@ namespace FastFrame.CodeGenerate.Build
                     continue;
 
                 var areaName = T4Help.GenerateNameSpace(type, null);
-                var path = $"{TargetPath}\\{areaName}\\{type.Name}"; 
+                var path = Path.Combine(TargetPath, areaName, type.Name);
                 
                 yield return new BuildTarget
                 {

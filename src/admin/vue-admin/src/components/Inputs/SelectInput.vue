@@ -1,16 +1,16 @@
 <template>
   <v-combobox
-    :value="value"
+    :model-value="value"
     :items="items"
     :clearable="!disabled"
     :label="label"
     :readonly="disabled"
-    :errorMessages="errorMessages"
+    :error-messages="errorMessages"
     :placeholder="description"
     :multiple="multiple"
-    :dense="!isXs"
+    :density="!isXs ? 'compact' : undefined"
     :return-object="false"
-    @input="handleChange" 
+    @update:model-value="handleChange" 
   >
     <template v-slot:selection="props">{{ getText(props) }}</template>
     <template #default>
@@ -46,7 +46,7 @@ export default {
   computed: {
     items() {
       return this.values.map((v) => ({
-        text: v.Value,
+        title: v.Value,
         value: v.Key,
       }));
     },
@@ -71,8 +71,9 @@ export default {
   methods: {
     getText({ item, index }) {
       if (item) {
+        const key = item && typeof item === "object" ? item.value : item;
         let txt = this.values
-          .filter((v) => v.Key == item)
+          .filter((v) => v.Key == key)
           .map((v) => v.Value)
           .join(",");
         if (this.multiple && this.value.length > index) {

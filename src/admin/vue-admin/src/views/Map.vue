@@ -4,14 +4,14 @@
       <v-card>
         <v-list>
           <v-list-item>
-            <v-list-item-avatar>
+            <v-avatar>
               <img src="https://cdn.vuetifyjs.com/images/john.jpg" alt="John">
-            </v-list-item-avatar>
+            </v-avatar>
 
-            <v-list-item-content>
+            
               <v-list-item-title>John Leider</v-list-item-title>
               <v-list-item-subtitle>Founder of Vuetify.js</v-list-item-subtitle>
-            </v-list-item-content>
+            
 
             <v-list-item-action>
               <v-btn icon>
@@ -41,8 +41,8 @@
 
         <v-card-actions>
           <v-spacer></v-spacer>
-          <v-btn text>Cancel</v-btn>
-          <v-btn color="primary" text>Save</v-btn>
+          <v-btn variant="text">Cancel</v-btn>
+          <v-btn color="primary" variant="text">Save</v-btn>
         </v-card-actions>
       </v-card>
     </InfoWindow>
@@ -52,19 +52,19 @@
         <v-radio label="谷歌地图" value="gg"></v-radio>
       </v-radio-group>
     </Control>
-    <Mark v-bind="center"/>
+    <MapMark v-bind="center"/>
   </VMap>
 </template>
 
 <script>
-import { Map, Control, InfoWindow, Mark } from "@/components/Maps";
+import { Map, Control, InfoWindow, Mark as MapMark } from "@/components/Maps";
 
 export default {
   components: {
     VMap: Map,
     InfoWindow,
     Control,
-    Mark
+    MapMark
   },
   data() {
     return {

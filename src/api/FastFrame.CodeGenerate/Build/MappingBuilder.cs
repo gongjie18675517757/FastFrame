@@ -9,7 +9,7 @@ namespace FastFrame.CodeGenerate.Build
     {
         public override string BuildName => "数据映射";
 
-        public override string TargetPath => $"{SolutionDir}\\FastFrame.Database\\Mapping";
+        public override string TargetPath => Path.Combine(SolutionDir, "FastFrame.Database", "Mapping");
 
         public override IEnumerable<TargetInfo> GetTargetInfoList()
         {
@@ -23,7 +23,7 @@ namespace FastFrame.CodeGenerate.Build
                     Summary = T4Help.GetClassSummary(type, XmlDocDir),
                     Name = $"{type.Name}Mapping",
                     BaseNames = new string[] { $"BaseEntityMapping<{type.Name}>" },
-                    Path = $"{TargetPath}\\{areaNameSpace}\\{type.Name}\\{type.Name}Mapping.template.cs",
+                    Path = Path.Combine(TargetPath, areaNameSpace, type.Name, $"{type.Name}Mapping.template.cs"),
                     CategoryName = "class"
                 };
             }

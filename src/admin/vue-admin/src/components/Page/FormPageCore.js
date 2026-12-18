@@ -1,5 +1,5 @@
+import { defineAsyncComponent } from 'vue'
 import {
-
   groupBy,
   selectMany,
   distinct
@@ -12,10 +12,10 @@ import {
   getModuleStrut
 } from "../../generate";
 
-import { FileDetailTable } from "../Table";
 import { makeButtons, makeButtonsInputMode } from './handleFlow'
 import FlowStep from './FlowStep.vue'
 import { calcInputVisible, calcInputItemCols } from '../Inputs'
+import h, { getListeners } from '../../utils/render'
 
 /**
  * 要注入的方法名
@@ -444,8 +444,7 @@ export const formMethods = {
     let brr = this.haveCheck ? [
       {
         component: {
-          functional: true,
-          render: (h) => h('fragments-facatory', null, makeButtons({
+          render: () => h('fragments-facatory', null, makeButtons({
             selection: [this.model],
             mode: makeButtonsInputMode.FORM,
             editing: this.canEdit,
@@ -475,6 +474,7 @@ export const formMethods = {
   async [FormPageMethodsDefines.fmtModelObjectItems](arr) {
     await Promise.resolve(arr);
     if (this.hasFiles) {
+      const { FileDetailTable } = await import("../Table");
       arr.push({
         Name: 'Files',
         Description: '附件列表',
@@ -689,7 +689,7 @@ export const makeChildProps = function () {
  */
 export const makeChildListeners = function () {
   return {
-    ...this.$listeners,
+    ...getListeners(this.$attrs),
     'tooggle:changed': () => this.changed = true,
     'toggle:singleLine': () => (this.singleLine = !this.singleLine),
     'toggle:showMamageField': () => (this.showMamageField = !this.showMamageField),
@@ -709,7 +709,7 @@ export const makeChildListeners = function () {
  */
 export const FormPageMixin = {
   components: {
-    "v-page": () => import("@/components/Page/FormPage.vue")
+    "v-page": defineAsyncComponent(() => import("@/components/Page/FormPage.vue"))
   },
 
   async mounted() {
@@ -719,7 +719,7 @@ export const FormPageMixin = {
       this.$eventBus.$on(`${this.name}_DataDeleted`, this.DataDeleted);
     }
   },
-  destroyed() {
+  beforeUnmount() {
     if (this.name) {
       this.$eventBus.$off(`${this.name}_DataUpdated`, this.DataUpdated);
       this.$eventBus.$off(`${this.name}_DataDeleted`, this.DataDeleted);
@@ -843,7 +843,7 @@ export default {
   methods: {
     ...formMethods
   },
-  render(h) {
+  render() {
     let props = this.childProps;
     let listeners = this.childListeners;
     return h("v-page", {

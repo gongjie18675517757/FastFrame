@@ -1,7 +1,8 @@
+<!-- eslint-disable vue/no-mutating-props -->
 <template>
   <v-navigation-drawer
-    :value="value"
-    @input="handleInput"
+    :model-value="value"
+    @update:model-value="handleInput"
     absolute
     temporary
     right
@@ -9,7 +10,7 @@
     style="border-radius: 0px"
   >
     <v-card v-if="selectedNode" style="box-shadow: none">
-      <v-toolbar flat dense color="transparent">
+      <v-toolbar flat density="compact" color="transparent">
         <v-toolbar-title>{{ selectedNode.Title }}节点属性</v-toolbar-title>
         <v-spacer></v-spacer>
         <v-btn icon @click="handleClose" title="关闭">
@@ -84,8 +85,8 @@
               min-width="200px"
               v-if="!disabled"
             >
-              <template #activator="{ on, attrs }">
-                <v-btn color="primary" dark v-bind="attrs" v-on="on" text small>
+              <template #activator="{ props: activatorProps }">
+                <v-btn color="primary" dark v-bind="activatorProps" variant="text" size="small">
                   添加审批人
                 </v-btn>
               </template>
@@ -95,14 +96,14 @@
                 :moduleName="moduleName"
               />
             </v-menu>
-            <v-list dense>
+            <v-list density="compact">
               <v-list-item v-if="selectedNode.Checkers.length == 0">
                 <v-list-item-title>
                   未定义审核人
                   <v-btn
                     v-if="!disabled"
-                    text
-                    small
+                    variant="text"
+                    size="small"
                     color="info"
                     @click="addCheckerEnum = true"
                     >添加</v-btn
@@ -117,12 +118,11 @@
                 <v-list-item-title>
                   <v-chip
                     label
-                    small
+                    size="small"
                     style="margin-left: 5px"
-                    text-color="#fff"
                     color="p"
-                    @input="removeChecker(rIndex)"
-                    :close="!disabled"
+                    @click:close="removeChecker(rIndex)"
+                    :closable="!disabled"
                     >{{ CheckerEnumObj[r.CheckerEnum] }}:{{
                       r.CheckerName
                     }}</v-chip
@@ -151,8 +151,8 @@
               :close-on-content-click="false"
               min-width="200px"
             >
-              <template #activator="{ on, attrs }">
-                <v-btn color="primary" dark v-bind="attrs" v-on="on" text small>
+              <template #activator="{ props: activatorProps }">
+                <v-btn color="primary" dark v-bind="activatorProps" variant="text" size="small">
                   添加事件
                 </v-btn>
               </template>
@@ -161,14 +161,14 @@
                 @add-node-events="handleAddNodeEvents"
               />
             </v-menu>
-            <v-list dense>
+            <v-list density="compact">
               <v-list-item v-if="selectedNode.Events.length == 0">
                 <v-list-item-title>
                   未定义事件
                   <v-btn
                     v-if="!disabled"
-                    text
-                    small
+                    variant="text"
+                    size="small"
                     color="info"
                     @click="addEventEnum = true"
                     >添加</v-btn
@@ -183,11 +183,10 @@
                 <v-list-item-title>
                   <v-chip
                     label
-                    small
+                    size="small"
                     color="p"
-                    text-color="#fff"
-                    :close="!disabled"
-                    @input="removeEvent(rIndex)"
+                    :closable="!disabled"
+                    @click:close="removeEvent(rIndex)"
                     >{{ EventTriggerObj[r.EventTrigger] }}:{{
                       EventNotifyObj[r.EventNotify]
                     }}=> {{ EventTargetObj[r.EventTarget] }}
@@ -226,8 +225,8 @@
               :close-on-content-click="false"
               min-width="200px"
             >
-              <template #activator="{ on, attrs }">
-                <v-btn color="primary" dark v-bind="attrs" v-on="on" text small>
+              <template #activator="{ props: activatorProps }">
+                <v-btn color="primary" dark v-bind="activatorProps" variant="text" size="small">
                   添加条件{{
                     selectedNode.Conds.length == 0 ? "" : "组(关系为“或”)"
                   }}
@@ -240,30 +239,29 @@
               />
             </v-menu>
             <v-list
-              dense
+              density="compact"
               v-for="(arr, arrIndex) in selectedNode.Conds.length > 0
                 ? selectedNode.Conds
                 : [[]]"
               :key="arrIndex"
             >
-              <v-subheader v-if="selectedNode.Conds.length > 0">
+              <v-list-subheader v-if="selectedNode.Conds.length > 0">
                 条件组{{ arrIndex + 1 }}:
                 <v-menu
                   v-if="!disabled"
-                  :value="currCondIndex == arrIndex"
+                  :model-value="currCondIndex == arrIndex"
                   offset-y
                   :close-on-content-click="false"
                   min-width="200px"
-                  @input="currCondIndex = $event ? arrIndex : null"
+                  @update:model-value="currCondIndex = $event ? arrIndex : null"
                 >
-                  <template #activator="{ on, attrs }">
+                  <template #activator="{ props: activatorProps }">
                     <v-btn
                       color="primary"
                       dark
-                      v-bind="attrs"
-                      v-on="on"
-                      text
-                      small
+                      v-bind="activatorProps"
+                      variant="text"
+                      size="small"
                     >
                       添加条件
                     </v-btn>
@@ -274,15 +272,15 @@
                     @add-node-cond="handleAddNodeCond($event, arr)"
                   />
                 </v-menu>
-              </v-subheader>
+              </v-list-subheader>
 
               <v-list-item v-if="selectedNode.Conds.length == 0">
                 <v-list-item-title>
                   未定义条件
                   <v-btn
                     v-if="!disabled"
-                    text
-                    small
+                    variant="text"
+                    size="small"
                     color="info"
                     @click="addCondEnum = true"
                     >添加</v-btn
@@ -292,7 +290,7 @@
 
               <v-list-item v-for="(r, rIndex) in arr" :key="rIndex" two-line>
                 <v-list-item-title>
-                  <v-list-item-content>
+                  
                     <v-list-item-title
                       ><code style="color: blue; padding: 15px">
                         {{ FieldNameObj[r.FieldName] }}
@@ -311,12 +309,12 @@
                         :title="r.ValueText"
                       >
                         {{ CompareEnumObj[r.CompareEnum] }}
-                        {{ r.ValueText | substring(10) }}({{
+                        {{ $substring(r.ValueText, 10) }}({{
                           ValueEnumObj[r.ValueEnum]
                         }})
                       </code>
                     </v-list-item-subtitle>
-                  </v-list-item-content>
+                  
                 </v-list-item-title>
               </v-list-item></v-list
             >
@@ -325,11 +323,11 @@
       </v-card-text>
       <!-- <v-divider></v-divider> -->
       <!-- <v-card-actions>
-        <v-btn text @click="handleClose">
+        <v-btn variant="text" @click="handleClose">
           取消
         </v-btn>
         <v-spacer></v-spacer>
-        <v-btn color="p" text @click="handleClose">
+        <v-btn color="p" variant="text" @click="handleClose">
           确定
         </v-btn>
       </v-card-actions> -->
@@ -338,6 +336,7 @@
 </template>
 
 <script>
+/* eslint-disable vue/no-mutating-props */
 import { getEnumValues, getModuleStrut } from "../../../generate";
 import { createObject } from "../../../utils";
 import FlowNodeCheckerVue from "./FlowNodeChecker.vue";

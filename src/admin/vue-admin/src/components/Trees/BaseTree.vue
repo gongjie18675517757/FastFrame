@@ -5,39 +5,42 @@
         append-icon="search"
         placeholder="搜索"
         hide-details
-        dense
-        append-outer-icon="refresh"
-        @click:append-outer="refresh"
+        density="compact"
+        append-inner-icon="refresh"
+        @click:append-inner="refresh"
         class="tree-search"
         single-line
         v-model="kw"
       ></v-text-field>
     </div>
 
-    <VuePerfectScrollbar :style="styleObj">
+    <ScrollArea :style="styleObj">
       <v-treeview
-        :active.sync="active"
+        item-title="name"
+        item-value="id"
+        active-strategy="single"
+        v-model:activated="active"
         :items="items"
-        :open.sync="open"
+        v-model:opened="open"
         :load-children="requestChild"
-        :multiple-active="false"
+        
         return-object
         activatable
         transition
-        dense
+        density="compact"
       >
       </v-treeview>
-    </VuePerfectScrollbar>
+    </ScrollArea>
   </div>
 </template>
 
 <script>
-import VuePerfectScrollbar from "vue-perfect-scrollbar";
+import ScrollArea from "@/components/ScrollArea.vue";
 import { debounce } from "../../utils";
 
 export default {
   components: {
-    VuePerfectScrollbar,
+    ScrollArea,
   },
   props: {
     height: String,

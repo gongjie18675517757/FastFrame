@@ -1,7 +1,7 @@
 <template>
-  <v-container grid-list-xl fluid app ref="container" v-resize="handleResize">
-    <v-card flat tile>
-      <v-toolbar flat dense height="30px" v-if="!isTab">
+  <v-container fluid ref="container" v-resize="handleResize">
+    <v-card flat rounded="0">
+      <v-toolbar flat density="compact" height="30px" v-if="!isTab">
         <v-toolbar-title>{{ title }}</v-toolbar-title>
         <v-spacer></v-spacer>
         <v-btn icon @click="$emit('close')" title="关闭" v-if="isDialog">
@@ -9,19 +9,19 @@
         </v-btn>
         <v-menu
           offset-y
-          v-if="$vuetify.breakpoint.smAndDown && visibleToolItems.length > 0"
+          v-if="$vuetify.display.smAndDown && visibleToolItems.length > 0"
         >
-          <template v-slot:activator="{ on }">
-            <v-btn v-on="on" icon color="primary" small title="更多">
+          <template v-slot:activator="{ props: activatorProps }">
+            <v-btn v-bind="activatorProps" icon color="primary" size="small" title="更多">
               <v-icon>more_vert</v-icon>
               <!-- 设置 -->
             </v-btn>
           </template>
 
-          <v-list dense>
+          <v-list density="compact">
             <permission-facatory
               v-for="item in [
-                ...($vuetify.breakpoint.smAndDown ? visibleToolItems : []),
+                ...($vuetify.display.smAndDown ? visibleToolItems : []),
               ]"
               :key="item.key || item.name"
               :permission="item.permission"
@@ -35,9 +35,9 @@
                   <v-icon>{{ item.iconName }}</v-icon>
                 </v-list-item-action>
 
-                <v-list-item-content>
+                
                   <v-list-item-title>{{ item.title }}</v-list-item-title>
-                </v-list-item-content>
+                
               </v-list-item>
             </permission-facatory>
 
@@ -46,11 +46,11 @@
               @click="$emit('toggle:showMamageField')"
             >
               <v-list-item-action>
-                <v-checkbox :value="showMamageField"></v-checkbox>
+                <v-checkbox :model-value="showMamageField"></v-checkbox>
               </v-list-item-action>
-              <v-list-item-content>
+              
                 <v-list-item-title>{{ "显示管理字段" }}</v-list-item-title>
-              </v-list-item-content>
+              
             </v-list-item>
           </v-list>
         </v-menu>
@@ -72,11 +72,10 @@
           >
             <v-card
               v-if="group.values.filter((x) => !x.template).length > 0"
-              tile
               elevation="1"
               :class="{ 'no-box-shadow': formGroups.length == 1 }"
             >
-              <v-toolbar flat color="transparent" dense height="30px">
+              <v-toolbar flat color="transparent" density="compact" height="30px">
                 <v-toolbar-title>{{ group.key.title }}:</v-toolbar-title>
                 <v-spacer></v-spacer>
                 <v-toolbar-items>
@@ -94,7 +93,7 @@
                     :name="item.Name"
                   >
                     <v-col :cols="item.cols">
-                      <Input
+                      <FormInput
                         :key="item.Name"
                         v-bind="item"
                         :model="model"
@@ -153,12 +152,11 @@
           <component
             :is="btn.component || 'v-btn'"
             @click="evalAction(btn)"
-            v-bind="btn"
+            v-bind="buttonProps(btn)"
             :disabled="evalDisabled(btn)"
-            :block="$vuetify.breakpoint.smAndDown"
-            tile
+            :block="$vuetify.display.smAndDown"
           >
-            <v-icon left v-if="btn.iconName">{{ btn.iconName }}</v-icon>
+            <v-icon start v-if="btn.iconName">{{ btn.iconName }}</v-icon>
             {{ btn.title }}
           </component>
         </permission-facatory>
@@ -169,13 +167,15 @@
 </template>
 
 <script>
-import VuePerfectScrollbar from "vue-perfect-scrollbar";
-import Input from "@/components/Inputs";
+/* eslint-disable vue/no-mutating-props */
+import ScrollArea from "@/components/ScrollArea.vue";
+import FormInput from "@/components/Inputs";
+import { buttonProps } from "@/utils/render";
 
 export default {
   components: {
-    Input,
-    VuePerfectScrollbar,
+    FormInput,
+    ScrollArea,
   },
 
   props: {
@@ -246,6 +246,7 @@ export default {
   },
 
   methods: {
+    buttonProps,
     isFold(key) {
       return this.folds.includes(key);
     },

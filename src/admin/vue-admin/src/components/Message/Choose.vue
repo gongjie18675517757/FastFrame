@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense color="transparent">
+    <v-toolbar flat density="compact" color="transparent">
       <v-toolbar-title>{{ title }}</v-toolbar-title>
       <v-spacer></v-spacer>
     </v-toolbar>
@@ -9,11 +9,11 @@
       <p v-if="text">{{ text }}</p>
       <template v-if="multiple">
         <v-checkbox
-          v-model="value"
           v-for="n in values"
           :key="n.Key || n"
           :label="n.Value || n"
-          :value="n.Key || n"
+          :model-value="value.includes(n.Key || n)"
+          @update:model-value="toggle(n, $event)"
           hide-details
         ></v-checkbox>
       </template>
@@ -29,11 +29,11 @@
       </template>
     </v-card-text>
     <v-card-actions>
-      <v-btn text @click="cancel">取消</v-btn>
+      <v-btn variant="text" @click="cancel">取消</v-btn>
       <v-spacer></v-spacer>
       <v-btn
         color="primary"
-        text
+        variant="text"
         @click="success"
         :disabled="!value || value.length == 0"
         >确认
@@ -68,7 +68,7 @@ export default {
       }, 1000);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.interval) {
       clearInterval(this.interval);
       this.interval = null;
@@ -80,6 +80,14 @@ export default {
     },
     success() {
       this.$emit("success", this.value);
+    },
+    toggle(n, checked) {
+      const val = n.Key || n;
+      if (checked) {
+        this.value.push(val);
+      } else {
+        this.value = this.value.filter(v => v != val);
+      }
     }
   }
 };

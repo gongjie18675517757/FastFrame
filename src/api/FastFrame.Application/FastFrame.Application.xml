@@ -1100,12 +1100,12 @@
         <member name="M:FastFrame.Application.Basis.ResourceService.file_name_replace_regex">
             <remarks>
             Pattern:<br/>
-            <code>([^\\u4e00-\\u9fa50-9a-zA-Z\\.])+</code><br/>
+            <code>([^\u4e00-\u9fa50-9a-zA-Z\.])+</code><br/>
             Options:<br/>
             <code>RegexOptions.Compiled</code><br/>
             Explanation:<br/>
             <code>
-            ○ Loop greedily and atomically at least once.<br/>
+            ○ Loop atomically at least once.<br/>
                 ○ 1st capture group.<br/>
                     ○ Match a character in the set [^.0-9A-Za-z\u4E00-\u9FA5].<br/>
             </code>
@@ -2157,24 +2157,44 @@
             工作代理人 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.DateTimeRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.BeginDateTime">
             <summary>
-            请假日期时间 
+            请假日期起 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.DateRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.EndDateTime">
+            <summary>
+            请假日期止 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.DateTime">
             <summary>
             请假日期 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.TimeRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.BeginTimeOnly">
+            <summary>
+            请假日期起 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.EndTimeOnly">
+            <summary>
+            请假日期止 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.TimeOnly">
             <summary>
             请假日期 
             </summary>
         </member>
-        <member name="P:FastFrame.Application.OA.OaLeaveDto.DaysRange">
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.BeginDays">
             <summary>
-            请假天数 
+            请假天数起 
+            </summary>
+        </member>
+        <member name="P:FastFrame.Application.OA.OaLeaveDto.EndDays">
+            <summary>
+            请假天数止 
             </summary>
         </member>
         <member name="P:FastFrame.Application.OA.OaLeaveDto.Days">
@@ -2279,7 +2299,7 @@
         <member name="M:System.Text.RegularExpressions.Generated.Utilities.StackPush(System.Int32[]@,System.Int32@,System.Int32,System.Int32)">
             <summary>Pushes 2 values onto the backtracking stack.</summary>
         </member>
-        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_40FF03FEFFFF07FEFFFF07">
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_asciiLettersAndDigitsAndDot">
             <summary>Supports searching for characters in or not in ".0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".</summary>
         </member>
     </members>

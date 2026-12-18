@@ -1,33 +1,25 @@
-import Vue from 'vue'
+import { createApp, h } from 'vue'
 import App from './App.vue'
 import vuetify from './plugins/vuetify';
 import store from './store'
 import router from './router'
-import '@babel/polyfill'
 import './hubs'
 import './httpClient'
-import './components/Message'
-import './components/common'
+import $http from './httpClient'
+import $message from './components/Message'
+import globalComponents from './components/common'
 import './utils';
 import '@mdi/font/css/materialdesignicons.css'
 import 'material-design-icons-iconfont/dist/material-design-icons.css'
-import colors from "vuetify/es5/util/colors";
-
-// import 'roboto-fontface/css/roboto/roboto-fontface.css'
+import 'vuetify/styles'
+import colors from "vuetify/util/colors";
 
 import {
   eventBus,
 } from './utils';
 
-
-Vue.prototype.$eventBus = eventBus
-Vue.config.productionTip = false
-
-new Vue({
-  vuetify,
-  store,
-  router,
-  render: h => h(App),
+const app = createApp({
+  render: () => h(App),
   created() {
     window.$message = this.$message;
     this.$http('/api/Tenant/GetCurrent').then(v => {
@@ -39,12 +31,24 @@ new Vue({
   },
   mounted() {
     let val = this.$store.state.themeColor
-    this.$vuetify.theme.themes.light.primary = colors[val].base;
-    this.$vuetify.theme.themes.dark.primary = colors[val].base;
+    let themeColors = vuetify.theme.themes.value
+    if (themeColors.light)
+      themeColors.light.colors.primary = colors[val].base;
+    if (themeColors.dark)
+      themeColors.dark.colors.primary = colors[val].base;
   }
-}).$mount('#app')
+})
 
+app.config.globalProperties.$eventBus = eventBus
+app.config.globalProperties.$http = $http
+app.config.globalProperties.$message = $message
 
+app.use(vuetify)
+app.use(store)
+app.use(router)
+app.use(globalComponents)
+
+app.mount('#app')
 
 /**
  * 1,检查所有方案的返回，不允许返回全对象

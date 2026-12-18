@@ -1,0 +1,59 @@
+/**
+ * Vuetify 2 写法兼容层
+ * 4.x 移除了部分 2.x 的工具类与属性式写法，这里集中补齐，避免逐页改写与视觉回归。
+ */
+
+/* 以属性形式书写的对齐/撑满（2.x 中由组件属性或工具类生效） */
+[align-center] {
+  align-items: center !important;
+}
+
+[justify-center] {
+  justify-content: center !important;
+}
+
+[fill-height] {
+  height: 100% !important;
+}
+
+/* 2.x 中 v-container fill-height 会撑满视口并纵向排列子项 */
+.v-container[fill-height] {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 100vh !important;
+}
+
+/* 1.x/2.x 的弹性布局类 */
+.layout {
+  display: flex !important;
+}
+
+.layout.row {
+  flex-direction: row !important;
+}
+
+.layout.column {
+  flex-direction: column !important;
+}
+
+/* 2.x 的排版类 */
+.headline {
+  font-size: 1.5rem !important;
+  font-weight: 400 !important;
+  line-height: 2rem !important;
+  letter-spacing: normal !important;
+}
+
+.caption {
+  font-size: 0.75rem !important;
+  font-weight: 400 !important;
+  line-height: 1.25rem !important;
+  letter-spacing: 0.0333333333em !important;
+}
+
+.title {
+  font-size: 1.25rem !important;
+  font-weight: 500 !important;
+  line-height: 2rem !important;
+  letter-spacing: 0.0125em !important;
+}

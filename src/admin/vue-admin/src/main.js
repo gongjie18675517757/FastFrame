@@ -12,6 +12,7 @@ import './utils';
 import '@mdi/font/css/materialdesignicons.css'
 import 'material-design-icons-iconfont/dist/material-design-icons.css'
 import 'vuetify/styles'
+import './styles/vuetify2-compat.css'
 import colors from "vuetify/util/colors";
 
 import {

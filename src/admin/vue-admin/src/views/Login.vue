@@ -1,5 +1,5 @@
 <template>
-  <v-app id="login" class="primary">
+  <v-app id="login" class="bg-primary">
     <v-main>
       <v-container fluid fill-height>
         <v-row align-center justify-center>

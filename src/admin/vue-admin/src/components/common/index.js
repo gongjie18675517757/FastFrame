@@ -1,45 +1,51 @@
-import Vue from 'vue'
 import store from '../../store'
 
 /**
  * 处理权限，有权限时才会渲染
  */
-Vue.component('permission-facatory', {
-    functional: true,
+const PermissionFacatory = {
+    name: 'permission-facatory',
+    props: {
+        permission: {
+            type: [String, Array],
+            default: null
+        }
+    },
+    render() {
+        let { permission } = this;
+        const children = this.$slots.default ? this.$slots.default() : null;
 
-    render(_, context) {
-        const { props } = context;
-        let { permission } = props;
-        if (!permission || permission.length==0)
-            return context.children;
+        if (!permission || permission.length == 0)
+            return children;
 
-
-        if (permission && !Array.isArray(permission))
+        if (!Array.isArray(permission))
             permission = [permission]
 
-
-        const has_permission = store.getters.existsPermission(permission) 
+        const has_permission = store.getters.existsPermission(permission)
         if (has_permission) {
-            return context.children;
+            return children;
         }
-
 
         return null;
     }
-})
+}
 
 /**
  * 用于创建一个虚拟组件，绕开VUE只能创建一个根元素
  */
-Vue.component('fragments-facatory', {
-    functional: true,
-    render(_, context) {
-        return context.children;
+const FragmentsFacatory = {
+    name: 'fragments-facatory',
+    render() {
+        return this.$slots.default ? this.$slots.default() : null;
     }
-})
+}
 
-
-Vue.filter('substring', function (v, len) {
+/**
+ * 截取字符串
+ * @param {*} v
+ * @param {*} len
+ */
+export function substring(v, len) {
     if (!v) {
         return null;
     }
@@ -49,5 +55,12 @@ Vue.filter('substring', function (v, len) {
     }
 
     return v;
-})
+}
 
+export default {
+    install(app) {
+        app.component('permission-facatory', PermissionFacatory);
+        app.component('fragments-facatory', FragmentsFacatory);
+        app.config.globalProperties.$substring = substring;
+    }
+}

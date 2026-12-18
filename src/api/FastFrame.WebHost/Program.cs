@@ -26,7 +26,9 @@ using Microsoft.AspNetCore.Rewrite;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.OpenApi.Models;
+#if DEBUG
+using Microsoft.OpenApi;
+#endif
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 
@@ -152,13 +154,7 @@ services
         o.EnableDetailedErrors();
         o.EnableSensitiveDataLogging();
         var conn_str = Configuration.GetConnectionString(ConnectionName);
-        o.UseMySql(conn_str,
-                   ServerVersion
-#if DEBUG
-                    .Parse("5.6.40"),
-#else
-                    .Parse("8.0.28"), 
-#endif 
+        o.UseMySQL(conn_str,
                    opt =>
                     {
                         opt.CommandTimeout(60);
@@ -219,7 +215,7 @@ var areas = typeof(Program)
 #if DEBUG
 services.AddSwaggerGen(options =>
 {
-    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
     {
         Title = "接口文档",
         Version = "v1",
@@ -242,7 +238,7 @@ services.AddSwaggerGen(options =>
 
     foreach (var item in areas)
     {
-        options.SwaggerDoc(item.name, new Microsoft.OpenApi.Models.OpenApiInfo
+        options.SwaggerDoc(item.name, new Microsoft.OpenApi.OpenApiInfo
         {
             Title = item.text,
             Version = "v1",
@@ -261,25 +257,19 @@ services.AddSwaggerGen(options =>
         return true;
     });
 
-    options.AddSecurityDefinition(ConstValuePool.Token_Name, new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    options.AddSecurityDefinition(ConstValuePool.Token_Name, new OpenApiSecurityScheme
     {
         Description = "登录后返回的token",
         Name = ConstValuePool.Token_Name,
-        In = Microsoft.OpenApi.Models.ParameterLocation.Header,
+        In = ParameterLocation.Header,
         Scheme = "Scheme",
+        Type = SecuritySchemeType.ApiKey,
 
     });
-    options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement() {
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement() {
         {
-            new OpenApiSecurityScheme
-            {
-                Reference=new OpenApiReference
-                {
-                    Type=ReferenceType.SecurityScheme,
-                    Id=ConstValuePool.Token_Name
-                }
-            },
-            Array.Empty<string>()
+            new OpenApiSecuritySchemeReference(ConstValuePool.Token_Name, document),
+            []
         }
     });
 });

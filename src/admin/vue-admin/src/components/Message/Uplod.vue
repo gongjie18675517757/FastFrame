@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense color="transparent">
+    <v-toolbar flat density="compact" color="transparent">
       <v-toolbar-title>{{ title }}</v-toolbar-title>
       <v-spacer></v-spacer>
     </v-toolbar>
@@ -31,13 +31,12 @@
           :disabled="uploading"
           v-else
         ></v-file-input>
-        <v-layout
+        <v-row
           v-for="(state, stateIndex) in arr_files.status"
           :key="stateIndex"
-          wrap
         >
-          <v-flex xs12>
-            <v-subheader
+          <v-col cols="12">
+            <v-list-subheader
               >{{ state.file_name }}:
               {{ formatter_file_size(state.upload_size) }}/{{
                 formatter_file_size(state.total_size)
@@ -46,45 +45,45 @@
               <template v-if="state.upload_state == upload_states.finished">
                 <strong>;上传成功！</strong>
               </template>
-            </v-subheader>
-          </v-flex>
+            </v-list-subheader>
+          </v-col>
 
           <template v-if="state.upload_state != upload_states.finished">
-            <v-flex xs10>
-              <v-progress-linear :value="state.progress" height="25" bottom>
+            <v-col cols="10">
+              <v-progress-linear :model-value="state.progress" height="25" bottom>
                 <strong style="color: #fff">{{ state.progress }}%</strong>
               </v-progress-linear>
-            </v-flex>
-            <v-flex xs2>
+            </v-col>
+            <v-col cols="2">
               <v-btn
-                small
-                text
+                size="small"
+                variant="text"
                 v-if="state.upload_state == upload_states.fail"
                 @click="state.start"
               >
                 <v-icon color="primary">play_arrow</v-icon>重试
               </v-btn>
               <v-btn
-                text
-                small
+                variant="text"
+                size="small"
                 loading
                 v-else-if="state.upload_state == upload_states.upload_ing"
               >
               </v-btn>
-            </v-flex>
+            </v-col>
           </template>
-        </v-layout>
+        </v-row>
       </div>
       <v-btn
         v-if="!uploading && multiple"
         color="primary"
-        text
+        variant="text"
         @click="addInput"
         >添加组</v-btn
       >
     </v-card-text>
     <v-card-actions>
-      <v-btn text @click="cancel" color="primary">关闭</v-btn>
+      <v-btn variant="text" @click="cancel" color="primary">关闭</v-btn>
       <v-spacer></v-spacer>
       <v-btn
         color="primary"

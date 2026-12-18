@@ -1,7 +1,7 @@
 <template>
   <v-app id="405">
     <v-container fluid fill-height>
-      <v-layout align-center justify-center>
+      <v-row align-center justify-center>
         <div class="text-md-center">
           <h1>405</h1>
           <h2 class="my-3 headline">对不起,您的权限不足!</h2>
@@ -9,7 +9,7 @@
             <v-btn color="primary" @click="goHome">返回首页</v-btn>
           </div>
         </div>
-      </v-layout>
+      </v-row>
     </v-container>
   </v-app>
 </template>

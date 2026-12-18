@@ -1,5 +1,5 @@
 <template>
-  <!-- <v-overlay :value="alerts.length>0" z-index="7"> -->
+  <!-- <v-overlay :model-value="alerts.length>0" z-index="7"> -->
   <div class="alert-container">
     <transition-group name="list" tag="div" class="alert-item-container">
       <v-alert
@@ -8,11 +8,10 @@
         :key="item.id"
         :type="item.type"
         :color="item.color"
-        border="left"
+        border="start"
         elevation="2"
-        colored-border
-        dismissible
-        @input="item.onClose(item.id)"
+        closable
+        @click:close="item.onClose(item.id)"
         transition="scale-transition"
       >
         {{ item.msg }}

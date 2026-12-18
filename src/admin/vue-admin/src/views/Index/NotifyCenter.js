@@ -1,3 +1,5 @@
+import h from "@/utils/render";
+
 let pageInfo = {
   area: "Basis",
   name: "Notify",
@@ -6,7 +8,7 @@ let pageInfo = {
 
 let dialog = {
   props: ['content'],
-  render(h) {
+  render() {
     let c = h('div', {
       domProps: {
         innerHTML: this.content
@@ -15,19 +17,17 @@ let dialog = {
 
     return h('v-container', {
       props: {
-        'grid-list-xl': true,
-        fluid: true,
-        app: true,
+        fluid: true
       }
-    }, [h('v-layout', {
+    }, [h('v-row', {
       props: {
         'align-center': true,
         'justify-center': true,
 
       }
-    }, [h('v-flex', {
+    }, [h('v-col', {
       props: {
-        xs12: true,
+        cols: 12,
       }
     }, [h('v-card', null, [h('v-card-text', null, [c])])])])])
   }

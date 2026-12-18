@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense color="transparent">
+    <v-toolbar flat density="compact" color="transparent">
       <v-toolbar-title>{{ title }}</v-toolbar-title>
       <v-spacer></v-spacer>
     </v-toolbar>
@@ -12,9 +12,9 @@
       <v-divider class="mt-5"></v-divider>
     </v-card-text>
     <v-card-actions>
-      <v-btn text @click="cancel">取消</v-btn>
+      <v-btn variant="text" @click="cancel">取消</v-btn>
       <v-spacer></v-spacer>
-      <v-btn color="primary" text @click="success"
+      <v-btn color="primary" variant="text" @click="success"
         >确认
         <template v-if="timeoute">({{ val }})</template>
       </v-btn>
@@ -46,7 +46,7 @@ export default {
       }, 1000);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.interval) {
       clearInterval(this.interval);
       this.interval = null;

@@ -1,20 +1,22 @@
 <template>
-  <v-app color="primary" fixed :dark="$vuetify.dark" app>
+  <v-app>
     <Menus />
     <Toolbar :title="title" />
     <v-main>
       <v-fade-transition mode="out-in">
         <div v-if="$store.state.singlePageMode">
-          <keep-alive>
-            <router-view v-if="$route.meta.keepAlive && resufreshed"></router-view>
-          </keep-alive>
-          <router-view v-if="!$route.meta.keepAlive && resufreshed"></router-view>
+          <router-view v-slot="{ Component }">
+            <keep-alive>
+              <component :is="Component" v-if="$route.meta.keepAlive && resufreshed" />
+            </keep-alive>
+            <component :is="Component" v-if="!$route.meta.keepAlive && resufreshed" />
+          </router-view>
         </div>
         <Pages v-else />
       </v-fade-transition>
     </v-main>
     <Setting />
-    <v-footer :fixed="fixed" app inset>
+    <v-footer app>
       <span>&copy; 2017</span>
     </v-footer>
   </v-app>
@@ -53,7 +55,7 @@ export default {
     }
   },
   created() {
-    window.getMatchedComponents=(v)=>this.$router.getMatchedComponents(v)
+    window.getMatchedComponents=(v)=>this.$router.resolve(v).matched.map(m=>m.components && m.components.default)
   },
   methods: {
     resufresh() {

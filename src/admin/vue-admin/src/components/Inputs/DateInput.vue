@@ -1,8 +1,8 @@
 <template>
   <div class="v-text-field">
-    <v-input dense :disabled="disabled" @click="handleInputClick">
+    <v-input density="compact" :disabled="disabled" @click="handleInputClick">
       <template #default>
-        <input type="text" :value="value" readonly :placeholder="description">
+        <input type="text" :value="text" readonly :placeholder="description">
       </template>
       <template #prepend>
         <slot name="prepend"></slot>
@@ -12,17 +12,17 @@
       :close-on-content-click="false"
       :disabled="disabled" 
       v-model="menuVisible"
-      :position-x="x"
-      :position-y="y" 
-      
+      :target="[x, y]"
     >
-      <DatePicker :value="value" @input="handleInput"/>
+      <DatePicker :model-value="currentValue" @update:model-value="handleInput"/>
     </v-menu>
   </div>
 </template>
 
 <script>
-import DatePicker from "v-calendar/lib/components/date-picker.umd";
+import { DatePicker } from "v-calendar";
+import "v-calendar/style.css";
+
 export default {
   name:'v-date-input',
   components: {
@@ -30,6 +30,7 @@ export default {
   },
   props: {
     value: String,
+    modelValue: String,
     disabled: Boolean,
     label: String,
     description: String,
@@ -48,42 +49,55 @@ export default {
     };
   },
   computed: {
+    currentValue() {
+      return this.modelValue !== undefined ? this.modelValue : this.value;
+    },
     dateValue() {
-      if (!this.value) {
+      if (!this.currentValue) {
         return null;
       } else {
-        return this.value.substring(0, 10);
+        return this.currentValue.substring(0, 10);
       }
     },
     timeValue() {
-      if (!this.value || this.type != "datetime") {
+      if (!this.currentValue || this.type != "datetime") {
         return null;
       } else {
-        return this.value.substring(11, 16);
+        return this.currentValue.substring(11, 16);
       }
     },
     text() {
-      if (this.value && this.type == "datetime")
+      if (this.currentValue && this.type == "datetime")
         return `${this.dateValue || ""} ${this.timeValue || ""}`;
-      else if (this.value) return this.dateValue;
+      else if (this.currentValue) return this.dateValue;
       else return null;
     },
   },
   methods: {
-    handleInputClick() {
+    handleInputClick(e) {
       if (this.disabled) {
         return;
       }
-      let e = event;
       this.x = e.clientX;
       this.y = e.clientY;
       this.menuVisible = true;
     },
     handleInput(v){
-      console.log(v,typeof(v));
+      if (!v) {
+        return;
+      }
+      const date = v instanceof Date ? v : new Date(v);
+      const pad = n => `${n}`.padStart(2, "0");
+      const dateText = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+      const val = this.type == "datetime"
+        ? `${dateText} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+        : dateText;
+
+      this.$emit("update:modelValue", val);
+      this.$emit("input", val);
+      this.$emit("change", val);
+      this.menuVisible = false;
     }
   },
 };
 </script>
-
- 

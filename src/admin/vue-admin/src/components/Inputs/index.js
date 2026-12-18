@@ -1,14 +1,14 @@
 
 import SearchInput from "./SearchInput.vue";
 import RichInput from "./RichInput.vue";
-import TextArea from "./TextArea";
+import TextArea from "./TextArea.js";
 import SelectInput from "./SelectInput.vue";
-import SelectMulitInput from "./SelectMulitInput";
+import SelectMulitInput from "./SelectMulitInput.vue";
 import DateInput from "./DateInput.vue";
-import FileInput from "./FileInput";
+import FileInput from "./FileInput.js";
 import EnumItemInput from "./EnumItemInput.js";
 import Checkbox from "./Checkbox.vue";
-import { makeVueContext } from "../../utils";
+import h, { getAttrs, getListeners } from "../../utils/render";
 
 /**
  * 所有的子控件
@@ -122,11 +122,6 @@ export function calcInputComponent(props) {
 }
 
 /**
- * 要注入的方法
- */
-const inject = ["get_Vuetify"];
-
-/**
  * 计算表单输入框的宽(1:12)
  * @param {Number} pageFormCols 几列式布局(2/3/4/6/12)
  */
@@ -160,12 +155,18 @@ export function calcInputVisible({ Hide, visible }, model) {
  * 标签组件
  */
 export const labelComponent = {
-  functional: true,
-  render(h, { props }) {
+  props: {
+    labelWidth: String,
+    description: String,
+    IsRequired: Boolean,
+    canEdit: Boolean,
+    disabled: Boolean
+  },
+  render() {
+    const props = this.$props;
     return h(
       "span",
       {
-        slot: "prepend",
         style: {
           width: props.labelWidth || "150px",
           textAlign: "right",
@@ -203,7 +204,6 @@ export function packComponent(h, component, { props, on }) {
   const fieldLabel = h(
     labelComponent,
     {
-      slot: "prepend",
       props: {
         ...props
       }
@@ -229,7 +229,9 @@ export function packComponent(h, component, { props, on }) {
       h(component, {
         props,
         on
-      }, [fieldLabel])
+      }, {
+        prepend: () => [fieldLabel]
+      })
     ]
   )
 }
@@ -284,16 +286,15 @@ export function calcInputEnumValues({ EnumValues }, model) {
  * 组件工厂
  */
 export default {
-  /**
-   * 这里是定义为函数式组件的意思
-   * 在生产环境下使用函数式组件,性能会高出不少
-   * 在调试时,可以改为false,方便调试
-   */
-  functional: true,
   inheritAttrs: true,
-  inject,
+  inject: {
+    get_Vuetify: {
+      default: null
+    }
+  },
   props: {
     value: [String, Number, Boolean, Array, Object],
+    modelValue: [String, Number, Boolean, Array, Object],
     model: Object,
     callback: {
       type: Function,
@@ -326,11 +327,17 @@ export default {
     EnumValues: [Array, Function],
     filter: [Array, Function],
   },
-  render(h, context) {
-    const { listeners, props, data, injections } =
-      context || makeVueContext.call(this, { inject });
+  computed: {
+    currentValue() {
+      return this.modelValue !== undefined ? this.modelValue : this.value;
+    }
+  },
+  render() {
+    const props = { ...this.$props, value: this.currentValue };
+    const data = { attrs: getAttrs(this.$attrs) };
+    const listeners = getListeners(this.$attrs);
 
-    const $vuetify = injections.get_Vuetify();
+    const $vuetify = this.get_Vuetify ? this.get_Vuetify() : this.$vuetify;
 
     /**
      * 计算是否显示
@@ -365,7 +372,7 @@ export default {
         errorCount: props.errorMessages.length,
         error: props.errorMessages.some((r) => r),
         required: props.IsRequired,
-        isXs: props.isXs || $vuetify.breakpoint.smAndDown,
+        isXs: props.isXs || ($vuetify && $vuetify.display ? $vuetify.display.smAndDown : false),
         /**
          * 是否多选
          */
@@ -384,9 +391,11 @@ export default {
       ...listeners,
       input: (val) => {
         listeners.input && listeners.input(val);
+        listeners['update:modelValue'] && listeners['update:modelValue'](val);
       },
       change: (val) => {
         listeners.change && listeners.change(val);
+        listeners['update:modelValue'] && listeners['update:modelValue'](val);
 
         if (typeof props.callback == "function") {
           props.callback({ model: props.model, value: val });
@@ -437,7 +446,10 @@ export default {
 
 
     if (props.Name && !props.Name.endsWith("Id")) {
-      window.console.error(context);
+      window.console.error(
+        `未匹配到输入组件：${props.Name}（Type: ${props.Type}）`,
+        { props: childProps }
+      );
     }
   },
 };

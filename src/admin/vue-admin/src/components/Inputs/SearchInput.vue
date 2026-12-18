@@ -1,11 +1,17 @@
 <script>
+import h, { getAttrs, getListeners } from "../../utils/render";
 import { setValue } from "../../utils";
 import Combobox from "./Combobox.vue";
 export default {
-  name:'v-search-input',
-  functional: true,
-  render(h, context) {
-    const { props, listeners, children } = context;
+  name: 'v-search-input',
+  props: {
+    model: Object,
+    RelateKeyFieldName: String,
+    Name: String
+  },
+  render() {
+    const props = { ...getAttrs(this.$attrs), ...this.$props };
+    const listeners = getListeners(this.$attrs);
     const { model, RelateKeyFieldName, Name } = props;
     return h(
       Combobox,
@@ -27,11 +33,11 @@ export default {
               }
             }
 
-            listeners && listeners.change(kv);
+            listeners && listeners.change && listeners.change(kv);
           },
         },
       },
-      children
+      this.$slots.default ? { default: () => this.$slots.default() } : undefined
     );
   },
 };

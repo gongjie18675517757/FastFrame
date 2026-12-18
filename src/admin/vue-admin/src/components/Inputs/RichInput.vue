@@ -1,9 +1,9 @@
 <template>
-  <v-flex xs12 style="padding: 0 0 5px 0">
-    <v-card tile>
-      <v-toolbar flat dense color="transparent" height="30px;">
+  <v-col cols="12" style="padding: 0 0 5px 0">
+    <v-card rounded="0">
+      <v-toolbar flat density="compact" color="transparent" height="30px;">
         <v-toolbar-title>{{ title }}:</v-toolbar-title>
-        <v-messages color="error" :value="errorMessages"></v-messages>
+        <v-messages color="error" :messages="errorMessages"></v-messages>
       </v-toolbar>
       <v-card-text>
         <RemoteJS src="/libs/wangEditor.min.js" @load="onLoad" />
@@ -11,7 +11,7 @@
         <div v-else ref="editor"></div>
       </v-card-text>
     </v-card>
-  </v-flex>
+  </v-col>
 </template>
 
 
@@ -53,7 +53,7 @@ export default {
   mounted() {
     this.init();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     // 调用销毁 API 对当前编辑器实例进行销毁
     if (this.editor && this.editor.destroy) this.editor.destroy();
     this.editor = null;

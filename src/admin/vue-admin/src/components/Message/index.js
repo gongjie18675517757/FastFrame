@@ -1,11 +1,15 @@
-import Vue from 'vue'
 import store from '../../store'
 import AlertComponent from './Alert.vue'
 import ConfirmComponent from './Confirm.vue'
 import Uplod from './Uplod.vue'
-import { FormPageDefines, FormPageCore } from '../Page'
+import FormPageCore, { FormPageDataDefines as FormPageDefinesData, FormPageMethodsDefines as FormPageDefinesMethods } from '../Page/FormPageCore'
 import Choose from './Choose.vue'
 import { guid } from '../../utils'
+
+const FormPageDefines = {
+    DataDefines: FormPageDefinesData,
+    MethodsDefines: FormPageDefinesMethods
+}
 
 
 
@@ -258,7 +262,5 @@ const message = {
         }
     }
 }
-
-Vue.prototype.$message = message;
 
 export default message;

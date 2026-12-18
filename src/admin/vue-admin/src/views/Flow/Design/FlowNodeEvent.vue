@@ -10,7 +10,7 @@
         ></v-radio>
       </v-radio-group>
       <legend
-        class="v-label theme--light"
+        class="v-label v-theme--light"
         style="left: 0px; right: auto; position: relative;cursor: text;font-size: 14px;height: auto;"
       >
         <br />
@@ -20,12 +20,12 @@
         v-for="kv in EventTargetKvs"
         :key="kv.Key"
         :label="kv.Value"
-        :value="kv.Key"
+        :model-value="kv.Key"
         v-model="EventTarget"
         hide-details=""
       />
       <legend
-        class="v-label theme--light"
+        class="v-label v-theme--light"
         style="left: 0px; right: auto; position: relative;cursor: text;font-size: 14px;height: auto;"
       >
         <br />
@@ -35,7 +35,7 @@
         v-for="kv in EventNotifyKvs"
         :key="kv.Key"
         :label="kv.Value"
-        :value="kv.Key"
+        :model-value="kv.Key"
         v-model="EventNotify"
         hide-details=""
       />
@@ -43,8 +43,8 @@
     <v-card-actions>
       <v-spacer></v-spacer>
       <v-btn
-        text
-        small
+        variant="text"
+        size="small"
         color="p"
         @click="addEvent"
         :disabled="

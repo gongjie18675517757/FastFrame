@@ -30,7 +30,6 @@ export default makeListPageInheritedFromBaseListPage({
                 props: {
                   "hide-details": true,
                   color: model.Enabled == "enabled" ? "p" : null,
-                  "text-color": model.Enabled == "enabled" ? "white" : null,
                   label: true,
                   small: true,
                 },

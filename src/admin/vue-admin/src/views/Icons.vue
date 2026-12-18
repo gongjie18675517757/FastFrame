@@ -2,12 +2,11 @@
   <div>
     <v-data-iterator
       :items="items"
-      item-key="icon"
       :items-per-page="72"
-      :footer-props="footerProps"
+      :items-per-page-options="footerProps['items-per-page-options']"
     >
       <template v-slot:header>
-        <v-toolbar flat dense>
+        <v-toolbar flat density="compact">
           <v-toolbar-title>所有图标</v-toolbar-title>
           <v-text-field
             style="padding-left: 15px"
@@ -18,8 +17,8 @@
             prepend-inner-icon="search"
           ></v-text-field>
           <v-menu left bottom>
-            <template v-slot:activator="{ on }">
-              <v-btn text v-on="on" color="info">选择图标类型</v-btn>
+            <template v-slot:activator="{ props: activatorProps }">
+              <v-btn variant="text" v-bind="activatorProps" color="info">选择图标类型</v-btn>
             </template>
             <v-list>
               <v-list-item
@@ -32,8 +31,8 @@
           </v-menu>
 
           <v-menu left bottom :close-on-content-click="false">
-            <template v-slot:activator="{ on }">
-              <v-btn text v-on="on" color="info">选择颜色</v-btn>
+            <template v-slot:activator="{ props: activatorProps }">
+              <v-btn variant="text" v-bind="activatorProps" color="info">选择颜色</v-btn>
             </template>
             <v-color-picker v-model="color"></v-color-picker>
           </v-menu>

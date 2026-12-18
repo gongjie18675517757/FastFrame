@@ -2,20 +2,19 @@
   <v-autocomplete
     :loading="loading"
     :items="allItems"
-    :search-input.sync="search"
+    v-model:search="search"
     :filter="() => true"
-    :value="value"
+    :model-value="value"
     :clearable="!disabled"
     :label="label"
     :disabled="disabled"
-    :errorMessages="errorMessages"
+    :error-messages="errorMessages"
     :placeholder="description"
     multiple
-    dense
-    @change="change"
-    key="Id"
+    density="compact"
+    @update:model-value="change"
     item-value="Id"
-    item-text="Value"
+    item-title="Value"
     return-object
   >
     <template #append-item v-if="!finish">
@@ -116,6 +115,7 @@ export default {
       }
     },
     change($event = []) {
+      this.$emit("update:modelValue", $event);
       this.$emit("change", $event);
       this.$emit("input", $event);
     },

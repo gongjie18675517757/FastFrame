@@ -1,18 +1,19 @@
+import h from "../../../utils/render";
 import {
   Base
 } from "../mapUtils";
 export default {
   mixins: [Base],
   props: {},
-  render(h) {
-    return h('div', {}, this.$slots.default)
+  render() {
+    return h('div', {}, this.$slots.default ? this.$slots.default() : [])
   },
   data() {
     return {
       instance: null
     };
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.map && this.instance) {
       this.map.controls[window.google.maps.ControlPosition.TOP_LEFT].remove(this.$el);
     }

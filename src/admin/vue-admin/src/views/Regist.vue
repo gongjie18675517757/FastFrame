@@ -1,14 +1,14 @@
 <template>
-  <v-app color="primary" fixed :dark="$vuetify.dark" app>
-    <v-app-bar color="primary" fixed dark dense app>
-      <v-toolbar-title v-text="title"></v-toolbar-title>
+  <v-app>
+    <v-app-bar color="primary" density="compact">
+      <v-toolbar-title>{{ title }}</v-toolbar-title>
       <v-spacer></v-spacer>
     </v-app-bar>
 
     <v-main>
       <!-- <router-view/> -->
-      <v-layout justify-center app class="form">
-        <v-flex xs12 sm10 md8 lg6>
+      <v-row justify-center class="form">
+        <v-col cols="12" sm="10" md="8" lg="6">
           <v-card>
             <v-toolbar flat   color="transparent"  >
               <v-toolbar-title>注册帐号</v-toolbar-title>
@@ -52,26 +52,26 @@
                   <v-card-actions>
                     <v-spacer></v-spacer>
                     <SlideVerififyVue @success="submiting">
-                      <template v-slot:activator="{ attrs, on }">
+                      <template v-slot:activator="{ props: activatorProps }">
                         <v-btn
                           color="primary"
-                          text 
+                          variant="text" 
                           :loading="submiting"
-                          @click.stop="handleClick(on, $event)"
+                          @click.stop="handleClick(activatorProps, $event)"
                           >注册</v-btn
                         >
                       </template>
                     </SlideVerififyVue>
                   </v-card-actions>
-                  <v-footer :fixed="fixed" app inset>
+                  <v-footer app>
                     <span>&copy; 2017</span>
                   </v-footer>
                 </v-card-text>
               </v-form>
             </v-card-text>
           </v-card>
-        </v-flex>
-      </v-layout>
+        </v-col>
+      </v-row>
     </v-main>
   </v-app>
 </template>
@@ -105,12 +105,14 @@ export default {
   computed: {},
   async created() {},
   methods: {
-    handleClick(on,e) {
-      if (!this.$refs.form.validate()) {
+    async handleClick(on,e) {
+      const valid = await this.$refs.form.validate();
+      if (!valid) {
         this.$message.toast.warning("请填写完整信息!");
         return;
       }
-      on.click(e);
+      if (on && on.onClick) on.onClick(e);
+      else if (on && on.click) on.click(e);
     },
     async submit() {
       this.submiting = true;

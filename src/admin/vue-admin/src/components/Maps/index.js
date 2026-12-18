@@ -1,3 +1,5 @@
+import h from "../../utils/render";
+import { defineAsyncComponent } from 'vue';
 /**
  * 地图组件
  */
@@ -13,15 +15,15 @@ export const Map = {
   data() {
     return {
       dic: {
-        bd: () => import('./BMap/Map'),
-        gg: () => import('./GMap/Map')
+        bd: defineAsyncComponent(() => import('./BMap/Map')),
+        gg: defineAsyncComponent(() => import('./GMap/Map'))
       }
     };
   },
-  render(h) {
+  render() {
     return h(this.dic[this.mode], {
       props: this.$attrs
-    }, this.$slots.default);
+    }, this.$slots.default ? this.$slots.default() : []);
   }
 };
 
@@ -40,10 +42,10 @@ const Base = {
       return this.getMode()
     }
   },
-  render(h) {
+  render() {
     return h(this.dic[this.mode], {
       props: this.$attrs
-    }, this.$slots.default);
+    }, this.$slots.default ? this.$slots.default() : []);
   }
 }
 
@@ -55,8 +57,8 @@ export const Control = {
   data() {
     return {
       dic: {
-        bd: () => import('./BMap/Control'),
-        gg: () => import('./GMap/Control')
+        bd: defineAsyncComponent(() => import('./BMap/Control')),
+        gg: defineAsyncComponent(() => import('./GMap/Control'))
       }
     };
   }
@@ -70,8 +72,8 @@ export const Mark = {
   data() {
     return {
       dic: {
-        bd: () => import('./BMap/Mark'),
-        gg: () => import('./GMap/Mark')
+        bd: defineAsyncComponent(() => import('./BMap/Mark')),
+        gg: defineAsyncComponent(() => import('./GMap/Mark'))
       }
     };
   }
@@ -85,8 +87,8 @@ export const InfoWindow = {
   data() {
     return {
       dic: {
-        bd: () => import('./BMap/InfoWindow'),
-        gg: () => import('./GMap/InfoWindow')
+        bd: defineAsyncComponent(() => import('./BMap/InfoWindow')),
+        gg: defineAsyncComponent(() => import('./GMap/InfoWindow'))
       }
     };
   }

@@ -7,18 +7,22 @@
     </v-toolbar>
     <v-divider></v-divider>
     <v-card-text class="pa-0">
-      <v-list two-line class="pa-0">
+      <v-list lines="two" class="pa-0">
         <template v-for="(item, index) in items">
           <v-list-subheader v-if="item.header" :key="item.header">{{ item.header }}</v-list-subheader>
           <v-divider v-else-if="item.divider" :key="index"></v-divider>
-          <v-list-item avatar v-else :key="item.title" @click="handleClick">
-            <v-avatar :color="item.color">
-              <v-icon dark>{{item.icon}}</v-icon>
-            </v-avatar>
+          <v-list-item v-else :key="item.title" @click="handleClick">
+            <template #prepend>
+              <v-avatar :color="item.color">
+                <v-icon dark>{{item.icon}}</v-icon>
+              </v-avatar>
+            </template>
             
               <v-list-item-subtitle><span v-html="item.title"></span></v-list-item-subtitle>
             
-            <v-list-item-action class="caption">{{item.timeLabel}}</v-list-item-action>
+            <template #append>
+              <span class="text-caption">{{item.timeLabel}}</span>
+            </template>
           </v-list-item>
         </template>
       </v-list>

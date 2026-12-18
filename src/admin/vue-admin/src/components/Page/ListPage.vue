@@ -63,9 +63,9 @@
                     :disabled="evalDisabled(item)"
                     @click="evalAction(item)"
                   >
-                    <v-list-item-action>
+                    <template #prepend>
                       <v-icon>{{ item.iconName }}</v-icon>
-                    </v-list-item-action>
+                    </template>
 
                     
                       <v-list-item-title>{{ item.title }}</v-list-item-title>
@@ -77,9 +77,9 @@
                   v-if="this.ModuleStrut.HasManage"
                   @click="$emit('changeShowMamageField')"
                 >
-                  <v-list-item-action>
+                  <template #prepend>
                     <v-checkbox :model-value="showMamageField"></v-checkbox>
-                  </v-list-item-action>
+                  </template>
                   
                     <v-list-item-title>显示管理字段</v-list-item-title>
                     <v-list-item-subtitle
@@ -256,13 +256,5 @@ export default {
 
 .selection {
   background: #eee;
-}
-
-.theme--dark.v-table thead th {
-  background-color: #424242;
-}
-
-.theme--light.v-table thead th {
-  background-color: #ffffff;
 }
 </style>

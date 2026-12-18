@@ -7,7 +7,7 @@
     </v-toolbar>
     <v-divider></v-divider>
     <v-card-text class="pa-0">
-      <v-list two-line class="pa-0">
+      <v-list lines="two" class="pa-0">
         <template v-for="(item, index) in items" :key="index">
           <v-divider></v-divider>
           <v-list-item @click="handleClick(item)">

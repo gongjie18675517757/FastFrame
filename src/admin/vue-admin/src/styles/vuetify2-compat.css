@@ -57,3 +57,12 @@
   line-height: 2rem !important;
   letter-spacing: 0.0125em !important;
 }
+
+/* 2.x 表格表头主题色（4.x 主题类挂在 v-application 上） */
+.v-theme--dark .v-table thead th {
+  background-color: #424242;
+}
+
+.v-theme--light .v-table thead th {
+  background-color: #ffffff;
+}

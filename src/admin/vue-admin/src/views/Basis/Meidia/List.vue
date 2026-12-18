@@ -43,23 +43,21 @@
                     @click="evalAction(btn)"
                     v-bind="btn"
                   >
-                    <v-list-item-action>
-                      <v-icon>{{ btn.iconName }}</v-icon>
-                    </v-list-item-action>
+                    <v-icon>{{ btn.iconName }}</v-icon>
                     {{ btn.title }}
                   </v-btn>
                 </permission-facatory>
 
                 <v-list-item @click="view = 'grid'">
-                  <v-list-item-action>
+                  <template #prepend>
                     <v-icon>view_headline</v-icon>
-                  </v-list-item-action>
+                  </template>
                   详细模式
                 </v-list-item>
                 <v-list-item @click="view = 'list'">
-                  <v-list-item-action>
+                  <template #prepend>
                     <v-icon>view_list</v-icon>
-                  </v-list-item-action>
+                  </template>
                   列表模式
                 </v-list-item>
               </v-list>

@@ -16,9 +16,9 @@
       />
       <v-list-item v-else :key="i" :to="subItem.path" :disabled="subItem.disabled" ripple="ripple">
         <v-list-item-title>{{ subItem.title }}</v-list-item-title>
-        <v-list-item-action v-if="subItem.icon">
+        <template #append v-if="subItem.icon">
           <v-icon>{{ subItem.icon }}</v-icon>
-        </v-list-item-action>
+        </template>
       </v-list-item>
     </template>
   </v-list-group>

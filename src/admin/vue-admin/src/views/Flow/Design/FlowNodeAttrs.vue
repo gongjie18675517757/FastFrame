@@ -66,7 +66,7 @@
               ></v-text-field> </template
           ></v-slider>
           <legend
-            class="v-label theme--light"
+            class="v-label v-theme--light"
             style="
               left: 0px;
               right: auto;
@@ -132,7 +132,7 @@
             >
           </legend>
           <legend
-            class="v-label theme--light"
+            class="v-label v-theme--light"
             style="
               left: 0px;
               right: auto;
@@ -206,7 +206,7 @@
             type="number"
           ></v-text-field>
           <legend
-            class="v-label theme--light"
+            class="v-label v-theme--light"
             style="
               left: 0px;
               right: auto;
@@ -288,7 +288,7 @@
                 </v-list-item-title>
               </v-list-item>
 
-              <v-list-item v-for="(r, rIndex) in arr" :key="rIndex" two-line>
+              <v-list-item v-for="(r, rIndex) in arr" :key="rIndex" lines="two">
                 <v-list-item-title>
                   
                     <v-list-item-title

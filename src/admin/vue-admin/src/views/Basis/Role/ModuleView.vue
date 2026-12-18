@@ -1,10 +1,10 @@
 <template>
   <div
-    class="v-data-table v-data-table--dense v-data-table--fixed-header v-data-table--has-bottom theme--light"
+    class="v-table v-table--density-compact v-table--fixed-header v-theme--light"
   >
-    <div class="v-data-table__wrapper" style="height: calc(50vh)">
+    <div class="v-table__wrapper" style="height: calc(50vh)">
       <table>
-        <thead class="v-data-table-header">
+        <thead>
           <tr>
             <th>#</th>
             <th>模块名</th>
@@ -20,9 +20,9 @@
                 v-for="v in r.Child"
                 :key="v.Name"
                 :label="v.Text"
-                :input-value="hasCheck(v)"
+                :model-value="hasCheck(v)"
                 :disabled="disabled"
-                @change="handleInput(v, $event)"
+                @update:model-value="handleInput(v, $event)"
                 hide-details
                 density="compact"
                 style="display: inline-block; margin-top: 0px; padding-top: 0px"

@@ -10,7 +10,7 @@
         ></v-radio>
       </v-radio-group>
       <legend
-        class="v-label theme--light"
+        class="v-label v-theme--light"
         style="left: 0px; right: auto; position: relative;cursor: text;font-size: 14px;height: auto;"
       >
         <br />
@@ -25,7 +25,7 @@
         hide-details=""
       />
       <legend
-        class="v-label theme--light"
+        class="v-label v-theme--light"
         style="left: 0px; right: auto; position: relative;cursor: text;font-size: 14px;height: auto;"
       >
         <br />

@@ -4,20 +4,22 @@
       <v-card>
         <v-list>
           <v-list-item>
-            <v-avatar>
-              <img src="https://cdn.vuetifyjs.com/images/john.jpg" alt="John">
-            </v-avatar>
+            <template #prepend>
+              <v-avatar>
+                <img src="https://cdn.vuetifyjs.com/images/john.jpg" alt="John">
+              </v-avatar>
+            </template>
 
             
               <v-list-item-title>John Leider</v-list-item-title>
               <v-list-item-subtitle>Founder of Vuetify.js</v-list-item-subtitle>
             
 
-            <v-list-item-action>
+            <template #append>
               <v-btn icon>
                 <v-icon>favorite</v-icon>
               </v-btn>
-            </v-list-item-action>
+            </template>
           </v-list-item>
         </v-list>
 
@@ -25,16 +27,16 @@
 
         <v-list>
           <v-list-item>
-            <v-list-item-action>
+            <template #prepend>
               <v-switch color="purple"></v-switch>
-            </v-list-item-action>
+            </template>
             <v-list-item-title>Enable messages</v-list-item-title>
           </v-list-item>
 
           <v-list-item>
-            <v-list-item-action>
+            <template #prepend>
               <v-switch color="purple"></v-switch>
-            </v-list-item-action>
+            </template>
             <v-list-item-title>Enable hints</v-list-item-title>
           </v-list-item>
         </v-list>

@@ -7,7 +7,7 @@
         :items="menuList"         
         open-on-click
         open-all
-        dense
+        density="compact"
         item-title="title"
         item-key="permission"
         item-children="items"
@@ -16,9 +16,9 @@
         <template v-slot:prepend="{ item }">
           <v-checkbox
             v-if="item.permission"
-            :input-value="hasCheck(item.permission)"
+            :model-value="hasCheck(item.permission)"
             :disabled="disabled"
-            @change="handleTreeInput(item, $event)"
+            @update:model-value="handleTreeInput(item, $event)"
             hide-details
             density="compact"
             style="display: inline-block; margin-top: 0px; padding-top: 0px"
@@ -31,12 +31,12 @@
 
     <v-col class="d-flex text-center">
       <div
-        class="v-data-table v-data-table--dense v-data-table--fixed-header v-data-table--has-bottom theme--light"
+        class="v-table v-table--density-compact v-table--fixed-header v-theme--light"
         style="width: 100%"
       >
-        <div class="v-data-table__wrapper" style="height: calc(50vh)">
+        <div class="v-table__wrapper" style="height: calc(50vh)">
           <table>
-            <thead class="v-data-table-header">
+            <thead>
               <tr>
                 <th>#</th>
                 <th>菜单名</th>
@@ -52,9 +52,9 @@
                     v-for="v in r.childPermission"
                     :key="v"
                     :label="getPermissionText(v)"
-                    :input-value="hasCheck(v)"
+                    :model-value="hasCheck(v)"
                     :disabled="disabled"
-                    @change="handleInput(v, $event)"
+                    @update:model-value="handleInput(v, $event)"
                     hide-details
                     density="compact"
                     style="

@@ -14,15 +14,15 @@
         </template>
         <v-list density="compact">
           <v-list-item @click="view = 'grid'">
-            <v-list-item-action>
+            <template #prepend>
               <v-icon>view_headline</v-icon>
-            </v-list-item-action>
+            </template>
             详细模式
           </v-list-item>
           <v-list-item @click="view = 'list'">
-            <v-list-item-action>
+            <template #prepend>
               <v-icon>view_list</v-icon>
-            </v-list-item-action>
+            </template>
             列表模式
           </v-list-item>
         </v-list>

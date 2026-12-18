@@ -53,9 +53,9 @@
           rel="noopener"
           :key="index"
         >
-          <v-list-item-action v-if="item.icon">
+          <template #prepend v-if="item.icon">
             <v-icon>{{ item.icon }}</v-icon>
-          </v-list-item-action>
+          </template>
           
             <v-list-item-title>{{ item.title }}</v-list-item-title>
           

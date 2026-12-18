@@ -158,7 +158,7 @@ html {
   }
 }
 
-.input-container .theme--light.v-input.v-input--is-readonly {
+.v-theme--light .input-container .v-input input[readonly] {
   color: #8e5656;
 }
 
@@ -166,7 +166,7 @@ html {
   height: 100%;
 }
 
-.v-data-table__wrapper {
+.v-table__wrapper {
   min-height: 100px;
 }
 

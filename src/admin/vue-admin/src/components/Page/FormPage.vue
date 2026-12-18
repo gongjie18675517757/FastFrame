@@ -31,9 +31,9 @@
                 :disabled="evalDisabled(item)"
                 @click="evalAction(item)"
               >
-                <v-list-item-action>
+                <template #prepend>
                   <v-icon>{{ item.iconName }}</v-icon>
-                </v-list-item-action>
+                </template>
 
                 
                   <v-list-item-title>{{ item.title }}</v-list-item-title>
@@ -45,9 +45,9 @@
               v-if="hasManage && model.Id"
               @click="$emit('toggle:showMamageField')"
             >
-              <v-list-item-action>
+              <template #prepend>
                 <v-checkbox :model-value="showMamageField"></v-checkbox>
-              </v-list-item-action>
+              </template>
               
                 <v-list-item-title>{{ "显示管理字段" }}</v-list-item-title>
               

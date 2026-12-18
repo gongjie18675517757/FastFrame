@@ -5,15 +5,17 @@
     @click="$emit('click')"
     @dblclick="handleDbClick"
   >
-    <v-avatar>
-      <v-img :src="icon || item.icon"></v-img>
-    </v-avatar>
+    <template #prepend>
+      <v-avatar>
+        <v-img :src="icon || item.icon"></v-img>
+      </v-avatar>
+    </template>
     
       <v-list-item-title>{{item.Name}}</v-list-item-title>
       <v-list-item-subtitle>由 {{item.CreateName}} 于 {{item.CreateTime}} {{item.IsFolder?'创建':'上传'}}</v-list-item-subtitle>
     
 
-    <v-list-item-action>
+    <template #append>
       <v-btn icon v-if="!item.IsFolder" title="下载" @click.stop="download" color="primary">
         <v-icon>mdi-download</v-icon>
       </v-btn>
@@ -23,7 +25,7 @@
       <v-btn icon title="删除" v-if="!readonly" @click.stop="remove" color="primary">
         <v-icon>mdi-delete</v-icon>
       </v-btn>
-    </v-list-item-action>
+    </template>
   </v-list-item>
 </template>
 

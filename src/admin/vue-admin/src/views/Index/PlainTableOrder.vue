@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense color="transparent">
+    <v-toolbar flat density="compact" color="transparent">
       <v-toolbar-title>
         <h4>订单</h4>
       </v-toolbar-title>
@@ -18,18 +18,19 @@
           hide-default-footer
           class="elevation-0 table-striped"
         >
-          <template slot="items" slot-scope="props">
-            <td>{{ props.item.id }}</td>
-            <td class="text-xs-left">{{ props.item.product }}</td>
-            <td class="text-xs-left">{{ props.item.price }}</td>
-            <td class="text-xs-left">
+          <template #item="{ item }">
+          <tr>
+            <td>{{ item.id }}</td>
+            <td class="text-left">{{ item.product }}</td>
+            <td class="text-left">{{ item.price }}</td>
+            <td class="text-left">
               <v-chip
                 label
-                small
-                :color="getColorByStatus(props.item.status)"
-                text-color="white"
-              >{{ props.item.status }}</v-chip>
+                size="small"
+                :color="getColorByStatus(item.status)"
+              >{{ item.status }}</v-chip>
             </td>
+          </tr>
           </template>
         </v-data-table>
       </template>
@@ -44,14 +45,14 @@ export default {
     return {
       headers: [
         {
-          text: "#",
+          title: "#",
           align: "left",
           sortable: false,
-          value: "id"
+          key: "id"
         },
-        { text: "产品", value: "deadline" },
-        { text: "价格", value: "progress" },
-        { text: "状态", value: "status" }
+        { title: "产品", key: "deadline" },
+        { title: "价格", key: "progress" },
+        { title: "状态", key: "status" }
       ],
       items: [
         {

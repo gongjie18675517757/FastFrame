@@ -14,7 +14,7 @@ namespace FastFrame.CodeGenerate.Build
 {
     public class ControllerBuilder(string solutionDir, Type baseEntityType) : BaseCShapeCodeBuilder(solutionDir, baseEntityType)
     {
-        public override string TargetPath => $"{SolutionDir}\\FastFrame.WebHost\\Controllers";
+        public override string TargetPath => Path.Combine(SolutionDir, "FastFrame.WebHost", "Controllers");
 
         public override string BuildName => "API控制器";
 
@@ -41,7 +41,7 @@ namespace FastFrame.CodeGenerate.Build
                 yield return new TargetInfo()
                 {
                     Summary = summary,
-                    Path = $"{TargetPath}\\{spaceName}\\{type.Name}\\{type.Name}Controller.template.cs",
+                    Path = Path.Combine(TargetPath, spaceName, type.Name, $"{type.Name}Controller.template.cs"),
                     NamespaceName = $"FastFrame.WebHost.Controllers.{spaceName}",
                     ImportNames = new string[] { 
                         //$"FastFrame.Entity.{spaceName}",

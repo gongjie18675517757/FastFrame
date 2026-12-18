@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense color="transparent">
+    <v-toolbar flat density="compact" color="transparent">
       <v-toolbar-title>流程设计</v-toolbar-title>
       <v-spacer></v-spacer>
       <v-btn icon @click="zoom -= 10" title="缩小">
@@ -25,7 +25,7 @@
       ref="container"
       :style="{ cursor: moveing ? 'move' : null }"
     >
-      <VuePerfectScrollbar
+      <ScrollArea
         class="flow-design-container"
         :style="{ height: isDialog ? 'calc(100vh - 50px)' : null }"
       >
@@ -65,7 +65,7 @@
             "
           />
         </div>
-      </VuePerfectScrollbar>
+      </ScrollArea>
     </v-card-text>
     <FlowNodeAttrsVue
       :selectedNode="selectedNode"
@@ -80,13 +80,14 @@
 </template>
 
 <script>
-import VuePerfectScrollbar from "vue-perfect-scrollbar";
+import { defineAsyncComponent } from "vue";
+import ScrollArea from "@/components/ScrollArea.vue";
 import FlowNode from "./FlowNode.vue";
 import FlowNodeAttrsVue from "./FlowNodeAttrs.vue";
 
 export default {
   components: {
-    VuePerfectScrollbar,
+    ScrollArea,
     FlowNodeAttrsVue,
     FlowNode
   },
@@ -279,7 +280,7 @@ export default {
       this.top += e.movementY;
     },
     handleFullScreen() {
-      this.$message.dialog(() => import("./FlowDesign.vue"), {
+      this.$message.dialog(defineAsyncComponent(() => import("./FlowDesign.vue")), {
         fullscreen: true,
         hideOverlay: true,
         value: this.nodes,

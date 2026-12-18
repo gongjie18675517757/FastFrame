@@ -18,7 +18,7 @@ namespace FastFrame.CodeGenerate.Build
 
         public override string BuildName => "服务";
 
-        public override string TargetPath => $"{SolutionDir}\\FastFrame.Application";
+        public override string TargetPath => Path.Combine(SolutionDir, "FastFrame.Application");
 
 
         public override IEnumerable<TargetInfo> GetTargetInfoList()
@@ -96,7 +96,7 @@ namespace FastFrame.CodeGenerate.Build
                 },
                 MethodInfos = GetMethods(type),
                 Summary = $"{T4Help.GetClassSummary(type, XmlDocDir)} 服务实现",
-                Path = $"{TargetPath}\\{areaName}\\{type.Name}\\{type.Name}Service.template.cs"
+                Path = Path.Combine(TargetPath, areaName, type.Name, $"{type.Name}Service.template.cs")
             };
         }
 

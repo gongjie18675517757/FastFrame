@@ -27,7 +27,7 @@ namespace FastFrame.Test
                 .AddDbContextPool<DataBase>(o =>
                 {
                     var conn_str = Configuration.GetConnectionString("Local_Mysql");
-                    o.UseMySql(conn_str,ServerVersion.Parse("5.6.40"), opt =>
+                    o.UseMySQL(conn_str, opt =>
                     {
                         opt.CommandTimeout(60); 
                     }); 

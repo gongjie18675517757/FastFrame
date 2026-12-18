@@ -6,7 +6,7 @@
       v-else
       :loading="loading"
       :items="items"
-      :search-input.sync="search"
+      v-model:search="search"
       :filter="() => true"
       v-model="select"
       :clearable="!disabled"
@@ -14,7 +14,7 @@
       :readonly="disabled"
       :errorMessages="errorMessages"
       :placeholder="description"
-      :item-text="getField"
+      :item-title="getField"
       @change="change"
       return-object
       dense

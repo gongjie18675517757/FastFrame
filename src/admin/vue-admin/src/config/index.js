@@ -1,7 +1,7 @@
 /**
  * 当前是否开发环境
  */
-export const isDev = process.env.NODE_ENV == 'development'
+export const isDev = import.meta.env.DEV
 
 /**
  * 下载路径

@@ -4,6 +4,7 @@ import message from "../Message";
 import { getEnumValues } from "../../generate";
 import rules from "../../rules";
 import router from "../../router";
+import h from "../../utils/render";
 
 /**
  * 生成审核按钮操作
@@ -113,8 +114,7 @@ async function handleFlowOperate(params) {
                 title: '提示',
                 timeout: 0,
                 content: {
-                    functional: true,
-                    render(h) {
+                    render() {
                         return h('div', null, [
                             h('p', `操作完成,共${res.length}张单据,成功${res.filter(v => v.IsSuccess).length}张单据,失败${res.filter(v => !v.IsSuccess).length}张单据`),
                             h('ol', null, [
@@ -123,7 +123,7 @@ async function handleFlowOperate(params) {
                                         h('a', {
                                             on: {
                                                 click: () => {
-                                                    let pages = router.getMatchedComponents(`/${params.moduleName}/${v.Key}`);
+                                                    let pages = router.resolve(`/${params.moduleName}/${v.Key}`).matched.map(m => m.components && m.components.default);
                                                     if (pages.length > 1)
                                                         message.dialog(pages[1], {
                                                             width:'70vw',
@@ -221,8 +221,7 @@ export function makeButtons({ selection, mode, btnAttrs, moduleName, editing }) 
     return [
         {
 
-            functional: true,
-            render: (h) => {
+            render: () => {
                 if (editing)
                     return null;
 

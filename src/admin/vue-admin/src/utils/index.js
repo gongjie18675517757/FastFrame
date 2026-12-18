@@ -1,4 +1,4 @@
-import Vue from 'vue'
+import mitt from 'mitt'
 import $http from '../httpClient'
 import { throttle as _throttle, debounce as _debounce, get, set } from 'lodash'
 import { getIcon } from './fileIcons'
@@ -16,8 +16,18 @@ export const queryBuild = _queryBuild;
 
 /**
  * 事件总线
+ * 保留 $on/$off/$emit 调用方式，内部使用 mitt 实现
  */
-export const eventBus = new Vue()
+const emitter = mitt()
+
+export const eventBus = {
+    $on: emitter.on,
+    $off: emitter.off,
+    $emit: emitter.emit,
+    on: emitter.on,
+    off: emitter.off,
+    emit: emitter.emit
+}
 
 /**
  * 格式化文件大小
@@ -398,24 +408,6 @@ export function decodeUtf8(bytes) {
         encoded += '%' + bytes[i].toString(16);
     }
     return decodeURIComponent(encoded);
-}
-
-/**
- * 生成Vue的上下文件,使用适配函数式组件与普通组件
- * @param {*} param0 
- * @returns 
- */
-export function makeVueContext({
-    inject = []
-}) {
-    return {
-        listeners: this.$listeners,
-        props: this.$props,
-        data: {
-            attrs: this.$attrs
-        },
-        injections: createObject(inject, v => v, v => this[v])
-    }
 }
 
 /**

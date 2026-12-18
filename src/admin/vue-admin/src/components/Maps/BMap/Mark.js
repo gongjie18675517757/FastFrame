@@ -1,3 +1,4 @@
+import h from "../../../utils/render";
 import {
   Base
 } from "../mapUtils";
@@ -8,10 +9,10 @@ export default {
     lng: Number,
     title: String
   },
-  render(h) {
-    return h('div', {}, this.$slots.default)
+  render() {
+    return h('div', {}, this.$slots.default ? this.$slots.default() : [])
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.map && this.instance) {
       this.map.removeOverlay(this.instance);
       this.instance.removeEventListener("click", this.emitClick);

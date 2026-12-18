@@ -1,20 +1,20 @@
 <template>
   <v-combobox
-    :value="value"
+    :model-value="value"
     :items="items"
     :clearable="!disabled && !!value"
     :label="label"
     :disabled="disabled"
-    :errorMessages="errorMessages"
+    :error-messages="errorMessages"
     :placeholder="description"
     :multiple="multiple"
-    dense
+    density="compact"
     :return-object="false"
-    :item-text="itemText"
+    :item-title="itemText"
     :item-value="itemValue"
-    @input="handleChange"
+    @update:model-value="handleChange"
     @click:clear="handleChange(null)"
-    @update:search-input="keyword = $event"
+    v-model:search="keyword"
 
   >
     <template #default>

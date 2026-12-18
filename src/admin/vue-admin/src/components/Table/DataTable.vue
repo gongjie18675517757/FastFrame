@@ -1,26 +1,30 @@
 <template>
-  <v-data-table
+  <v-data-table-server
     :fixed-header="!!height"
     :height="height"
     :headers="headers"
     :loading="loading"
     :items="rows"
-    :server-items-length="totalItems"
-    :footer-props="pager"
+    :items-length="totalItems || 0"
     :hide-default-footer="hidePager || isXs"
-    :value="value"
-    v-on="listeners"
-    :item-key="rowKey"
-    :items-per-page.sync="itemsPerPage"
+    v-model="selected"
+    :item-value="rowKey"
+    v-model:items-per-page="itemsPerPage"
+    v-model:page="page"
+    :items-per-page-options="pager['items-per-page-options']"
+    :show-first-last-page="pager.showFirstLastPage"
     :class="[...classArr]"
     :style="styleObj"
     :show-select="!isXs && multiple"
-    :single-select="isXs || !multiple"
     :show-expand="!!expandComponent"
-    dense
+    density="compact"
+    v-on="listeners"
   >
-    <template slot="item.index" slot-scope="props">{{props.item.index}}</template>
-    <template v-for="col in columns" :slot="`item.${col.Name}`" slot-scope="props">
+    <template v-slot:[`item.index`]="{ item }">{{ item.index }}</template>
+    <template
+      v-for="col in columns"
+      v-slot:[`item.${col.Name}`]="props"
+    >
       <component
         v-if="col.component"
         :key="col.Name"
@@ -31,28 +35,35 @@
       />
       <Cell v-else :key="`${col.Name}_x`" :info="col" :model="props.item" :props="props" v-on="listeners" />
     </template>
-    <template slot="no-data">没有加载数据</template>
-    <template v-if="!!expandComponent" v-slot:expanded-item="{ headers, item }">
-      <td :colspan="headers.length">
-        <component :is="expandComponent" :model="item" />
-      </td>
+    <template #no-data>没有加载数据</template>
+    <template v-if="!!expandComponent" v-slot:expanded-row="{ item }">
+      <tr>
+        <td :colspan="headers.length">
+          <component :is="expandComponent" :model="item" />
+        </td>
+      </tr>
     </template>
-    <template v-slot:body.append="{ pagination,options}" v-if="!hidePager && isXs">
-      <v-divider />
-      <v-btn
-        v-if="pagination.pageCount>pagination.page"
-        text
-        color="primary"
-        block
-        @click="$emit('loadMoreList',options)"
-      >下一页</v-btn>
-      <p v-else style="height:50px;line-height:50px;text-align: center;color: #dababa;">数据已全部加载完成</p>
+    <template v-if="!hidePager && isXs" v-slot:[`body.append`]="{ page, pageCount }">
+      <tr>
+        <td :colspan="headers.length">
+          <v-divider />
+          <v-btn
+            v-if="pageCount > page"
+            variant="text"
+            color="primary"
+            block
+            @click="$emit('loadMoreList', { page, itemsPerPage })"
+          >下一页</v-btn>
+          <p v-else style="height:50px;line-height:50px;text-align: center;color: #dababa;">数据已全部加载完成</p>
+        </td>
+      </tr>
     </template>
-  </v-data-table>
+  </v-data-table-server>
 </template>
 
 <script>
 import Cell from "./Cell";
+import { getListeners } from "../../utils/render";
 export default {
   components: {
     Cell
@@ -107,19 +118,27 @@ export default {
   },
   computed: {
     isXs() {
-      return this.$vuetify.breakpoint.xs;
+      return this.$vuetify.display.xs;
+    },
+    selected: {
+      get() {
+        return this.value;
+      },
+      set(val) {
+        this.$emit("input", val);
+      }
     },
     headers() {
       return [
         ...(this.expandComponent
-          ? [{ text: "", width: "20px", value: "data-table-expand" }]
+          ? [{ title: "", key: "data-table-expand", width: "20px" }]
           : []),
         ...(this.isXs
           ? []
           : [
               {
-                text: "#",
-                value: "index",
+                title: "#",
+                key: "index",
                 sortable: false,
                 width: "20px"
               }
@@ -127,9 +146,9 @@ export default {
 
         ...this.columns.map(c => {
           return {
-            text: c.Description,
-            value: c.Name,
-            sortBy: this.isXs ? false : !!c.sortBy,
+            title: c.Description,
+            key: c.Name,
+            sortable: this.isXs ? false : !!c.sortBy,
             width: c.width || "140px",
             align: c.align || "center"
           };
@@ -144,23 +163,33 @@ export default {
     },
     listeners() {
       return {
-        ...this.$listeners,
+        ...getListeners(this.$attrs),
         toEdit: val => {
           this.$emit("toEdit", val);
         },
         input: val => this.$emit("input", val),
         "update:options": val => {
-          this.$emit("loadList", val);
+          const options = {
+            ...val,
+            sortBy: (val.sortBy || []).map(v => v.key),
+            sortDesc: (val.sortBy || []).map(v => v.order === "desc")
+          };
+          this.$emit("loadList", options);
           this.page = val.page;
         },
-        "click:row": row => {
-          this.$emit("click:row", row);
-          let index = this.value.findIndex(v => v == row);
+        "click:row": (event, { item }) => {
+          this.$emit("click:row", item);
+          const selected = [...this.value];
+          let index = selected.findIndex(v => v == item);
           if (index > -1) {
-            this.value.splice(index, 1);
+            selected.splice(index, 1);
           } else {
-            this.value.push(row);
+            if (!this.multiple) {
+              selected.splice(0, selected.length);
+            }
+            selected.push(item);
           }
+          this.$emit("input", selected);
         }
       };
     }
@@ -180,7 +209,7 @@ export default {
 
 
 <style>
-.v-application--is-ltr .v-data-footer__select .v-select {
+.v-data-footer__select .v-select {
   margin: 0;
 }
 .v-data-footer__select

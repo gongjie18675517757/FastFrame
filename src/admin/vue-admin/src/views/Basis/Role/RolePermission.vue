@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense>
+    <v-toolbar flat density="compact">
       <v-toolbar-title>{{ title }}</v-toolbar-title>
       <v-spacer></v-spacer>
     </v-toolbar>
@@ -10,7 +10,8 @@
         <v-tab>模块视图</v-tab>
         <v-tab>菜单视图</v-tab>
 
-        <v-tab-item>
+        <v-tabs-window>
+        <v-tabs-window-item>
           <ModuleViewVue
             :value="value"
             :disabled="disabled"
@@ -19,8 +20,8 @@
               $emit('change', $event);
             "
           />
-        </v-tab-item>
-        <v-tab-item>
+        </v-tabs-window-item>
+        <v-tabs-window-item>
           <MenuViewVue
             :value="value"
             :disabled="disabled"
@@ -29,7 +30,8 @@
               $emit('change', $event);
             "
           />
-        </v-tab-item>
+        </v-tabs-window-item>
+        </v-tabs-window>
       </v-tabs>
     </v-card-text>
   </v-card>

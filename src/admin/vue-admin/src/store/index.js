@@ -1,12 +1,11 @@
-import Vue from 'vue'
-import Vuex from 'vuex'
+import { defineAsyncComponent, markRaw } from 'vue'
+import { createStore } from 'vuex'
 import $http from '../httpClient'
 import router from '../router'
 import menuList from './menu'
 import { sleep } from '@/utils'
 import { start, stop } from '../hubs'
 import { lock } from '../utils'
-Vue.use(Vuex)
 
 /**
  * 缓存单面模式
@@ -52,9 +51,12 @@ async function loadEnumValues(state, name, refresh) {
   return state.enumItemValues[name];
 }
 
+/**
+ * 首页页签的组件
+ */
+const homeComponent = markRaw(defineAsyncComponent(() => import('@/views/Index/Index.vue')))
 
-
-export default new Vuex.Store({
+export default createStore({
   state: {
     /**
      * 是否使用单页签模式
@@ -84,8 +86,7 @@ export default new Vuex.Store({
       fullPath: '/',
       title: '首页',
       pars: {},
-      component: () =>
-        import(`@/views/Index/Index.vue`),
+      component: homeComponent,
       lastTime: new Date().getTime()
     }],
 
@@ -276,10 +277,10 @@ export default new Vuex.Store({
       state.friendMsgs = []
       state.toasts = []
       state.permissionList = []
-      state.isLoadPermission = false
+      state.isLoadPermission = false;
       stop();
       $http.post('/api/account/logout')
-      router.replace(`/login?redirect=${router.currentRoute.fullPath}`)
+      router.replace(`/login?redirect=${router.currentRoute.value.fullPath}`)
     },
 
     /**
@@ -388,7 +389,7 @@ export default new Vuex.Store({
       loadEnumValues(state, enumKey, false);
 
       if (state.enumItemValues[enumKey]) {
-        return state.enumItemValues[enumKey];
+        return state.enumItemValues[enumKey]
       } else {
         return {}
       }

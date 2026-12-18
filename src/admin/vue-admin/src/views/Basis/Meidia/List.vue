@@ -1,9 +1,9 @@
 <template>
-  <v-container grid-list-xl fluid app class="media">
-    <v-layout row wrap>
-      <v-flex xs12>
+  <v-container fluid class="media">
+    <v-row>
+      <v-col cols="12">
         <v-card>
-          <v-toolbar flat dense color="transparent" height="30px">
+          <v-toolbar flat density="compact" color="transparent" height="30px">
             <v-toolbar-title>资源列表</v-toolbar-title>
             <v-spacer></v-spacer>
             <span class="hidden-sm-and-down">
@@ -13,8 +13,8 @@
                 :permission="btn.permission"
               >
                 <v-btn
-                  small
-                  text
+                  size="small"
+                  variant="text"
                   :disabled="evalDisabled(btn)"
                   @click="evalAction(btn)"
                   v-bind="btn"
@@ -27,14 +27,14 @@
               </permission-facatory>
             </span>
             <v-menu offset-y>
-              <template v-slot:activator="{ on }">
-                <v-btn v-on="on" title="设置" small icon>
+              <template v-slot:activator="{ props: activatorProps }">
+                <v-btn v-bind="activatorProps" title="设置" size="small" icon>
                   <v-icon>more_vert</v-icon>
                 </v-btn>
               </template>
-              <v-list dense>
+              <v-list density="compact">
                 <permission-facatory
-                  v-for="btn in $vuetify.breakpoint.smAndDown ? basisBtns : []"
+                  v-for="btn in $vuetify.display.smAndDown ? basisBtns : []"
                   :key="`${btn.title}_${btn.name}`"
                   :permission="btn.permission"
                 >
@@ -46,7 +46,7 @@
                     <v-list-item-action>
                       <v-icon>{{ btn.iconName }}</v-icon>
                     </v-list-item-action>
-                    <v-list-item-content>{{ btn.title }}</v-list-item-content>
+                    {{ btn.title }}
                   </v-btn>
                 </permission-facatory>
 
@@ -54,13 +54,13 @@
                   <v-list-item-action>
                     <v-icon>view_headline</v-icon>
                   </v-list-item-action>
-                  <v-list-item-content>详细模式</v-list-item-content>
+                  详细模式
                 </v-list-item>
                 <v-list-item @click="view = 'list'">
                   <v-list-item-action>
                     <v-icon>view_list</v-icon>
                   </v-list-item-action>
-                  <v-list-item-content>列表模式</v-list-item-content>
+                  列表模式
                 </v-list-item>
               </v-list>
             </v-menu>
@@ -72,11 +72,11 @@
             color="secondary"
             v-if="uploading"
             height="2"
-            :value="uploadValue"
+            :model-value="uploadValue"
           ></v-progress-linear>
           <v-divider></v-divider>
           <v-card-text class="pa-0">
-            <vue-perfect-scrollbar
+            <ScrollArea
               class="media-content--warp"
               :class="[
                 isTab ? 'tab-page' : isDialog ? 'dialog-page' : 'full-page',
@@ -109,9 +109,8 @@
                   </v-col>
                 </v-row>
 
-                <v-layout column v-else>
-                  <v-list dense class="transparent" width="800px">
-                    <v-list-item-group v-model="currItem">
+                <v-row class="flex-column" v-else>
+                  <v-list density="compact" class="transparent" width="800px">
                       <ListItem
                         v-for="item in orderItems"
                         :key="item.Id"
@@ -126,9 +125,9 @@
                         @download="handleDownload"
                         @preview="handlePreview"
                       />
-                    </v-list-item-group>
+                    
                   </v-list>
-                </v-layout>
+                </v-row>
               </v-container>
               <v-container fluid v-else style="height: 100%">
                 <v-row align="center" justify="center" style="height: 100%">
@@ -136,27 +135,28 @@
                   <a @click="upload" style="padding-left: 15px">上传文件</a>
                 </v-row>
               </v-container>
-            </vue-perfect-scrollbar>
+            </ScrollArea>
           </v-card-text>
           <v-card-actions v-if="isDialog">
-            <v-btn text @click="$emit('close')">取消</v-btn>
+            <v-btn variant="text" @click="$emit('close')">取消</v-btn>
             <v-spacer></v-spacer>
             <v-btn
               color="primary"
-              text
+              variant="text"
               @click="handleSuccess"
               :disabled="!currItem"
               >确认</v-btn
             >
           </v-card-actions>
         </v-card>
-      </v-flex>
-    </v-layout>
+      </v-col>
+    </v-row>
   </v-container>
 </template>
 
 <script>
-import VuePerfectScrollbar from "vue-perfect-scrollbar";
+import h from "@/utils/render";
+import ScrollArea from "@/components/ScrollArea.vue";
 import GridItem from "../../../components/Table/GridItem.vue";
 import ListItem from "../../../components/Table/ListItem.vue";
 import { upload } from "../../../utils";
@@ -165,7 +165,7 @@ import rules from "@/rules";
 import { getDownLoadPath } from "../../../config";
 export default {
   components: {
-    VuePerfectScrollbar,
+    ScrollArea,
     ListItem,
     GridItem,
   },
@@ -406,7 +406,7 @@ export default {
       if (!isImage) return;
       let src = getDownLoadPath(Resource_Id);
       this.$message.dialog({
-        render(h) {
+        render() {
           let img = h("v-img", {
             props: {
               "lazy-src": src,
@@ -420,27 +420,7 @@ export default {
             },
           });
 
-          return h(
-            "v-layout",
-            {
-              props: {
-                "grid-list-xl": true,
-                fluid: true,
-                app: true,
-                "align-center": true,
-                "justify-center": true,
-              },
-            },
-            [
-              h(
-                "v-flex",
-                {
-                  xs12: true,
-                },
-                [img]
-              ),
-            ]
-          );
+          return h("v-row", { props: { "align-center": true, "justify-center": true } }, [h("v-col", { props: { cols: 12 } }, [img])]);
         },
       });
     },

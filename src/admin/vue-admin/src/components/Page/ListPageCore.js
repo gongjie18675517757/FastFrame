@@ -1,5 +1,6 @@
 
 import { getDownLoadPath } from "../../config";
+import { defineAsyncComponent } from 'vue'
 import {
   getColumns,
   getModuleStrut,
@@ -11,6 +12,7 @@ import {
 import { cloneDeep } from 'lodash'
 import { makeButtons, makeButtonsInputMode } from './handleFlow'
 import message from "../Message";
+import h from "../../utils/render";
 
 /**
  * 按钮组1
@@ -581,10 +583,7 @@ export let pageMethods = {
           renderFunc: (h, { value }) => {
             return value && value.length > 0 ? h('v-menu', {
               scopedSlots: {
-                activator: props => h('a', {
-                  on: props.on,
-
-                }, '查看')
+                activator: ({ props }) => h('a', { ...props }, '查看')
               }
             }, [
               h('v-list', {
@@ -599,14 +598,14 @@ export let pageMethods = {
                   }
                 }
               }, [
-                h('v-list-item-avatar', null, [
+                h('v-avatar', null, [
                   h('img', {
                     attrs: {
                       src: getIconFunc(v)
                     }
                   })
                 ]),
-                h('v-list-item-content', null, v.Name)
+                h('v-list-item-title', null, v.Name)
               ])))
             ]) : null
           }
@@ -619,8 +618,7 @@ export let pageMethods = {
     let brr = this.ModuleStrut.HaveCheck ? [
       {
         component: {
-          functional: true,
-          render: h => h('fragments-facatory', null, makeButtons({
+          render: () => h('fragments-facatory', null, makeButtons({
             selection: this.selection,
             mode: makeButtonsInputMode.LIST,
             moduleName: this.name,
@@ -721,11 +719,11 @@ export let pageMethods = {
     let Id = model.Id || ''
     if (
       this.isDialog ||
-      (this.dialogMode && !this.$vuetify.breakpoint.smAndDown)
+      (this.dialogMode && !this.$vuetify.display.smAndDown)
     ) {
-      let components = this.$router.getMatchedComponents(`/${this.name}/add`);
+      let components = this.$router.resolve(`/${this.name}/add`).matched.map(v => v.components && v.components.default);
       if (components.length > 1) {
-        await this.$message.dialog(components[1], {
+        await this.$message.dialog(defineAsyncComponent(components[1]), {
           id: Id,
           width: '1024px',
           ...pars,
@@ -764,7 +762,7 @@ export let pageMethods = {
   },
   [PageMethodsDefines.queryDialog]() {
     this.$message
-      .dialog(() => import('../Dialog/SearchDialog.vue'), {
+      .dialog(defineAsyncComponent(() => import('../Dialog/SearchDialog.vue')), {
         title: `查询${this.direction}列表`,
         value: cloneDeep(this.query),
         makeOptionsFunc: () => this.queryOptions.map(v => ({
@@ -785,7 +783,7 @@ export let pageMethods = {
 
       let qs = JSON.stringify(pageProps, fmtRequestPars);
       // console.log(qs);
-      if (process.env.NODE_ENV != 'development') {
+      if (!import.meta.env.DEV) {
         qs = toHexString(qs)
       }
       let parsQueryString = Object.entries(pars || {}).map((k, v) => `${k}=${v}`).join('&')
@@ -939,7 +937,7 @@ export let pageMethods = {
     else if (this.isDialog) {
       this.$emit('close')
     } else {
-      this.$router.got(-1)
+      this.$router.go(-1)
     }
   },
   [PageMethodsDefines.handleTreeItemActived](val) {
@@ -977,7 +975,7 @@ export let makeChildProps = function () {
       components: {
         'v-tree-child': this.treeChildComponent
       },
-      render(h) {
+      render() {
         return h('v-tree-child', {
           props: {
             superId: this.model.Id,
@@ -989,8 +987,7 @@ export let makeChildProps = function () {
       }
     } : null,
     treeComponent: this.treeComponent ? {
-      functional: true,
-      render: (h) => {
+      render: () => {
         return h(this.treeComponent, {
           props: {
             height: this.tableHeight
@@ -1032,14 +1029,14 @@ export let makeChildListeners = function () {
  */
 export let ListPageMixin = {
   components: {
-    "v-list-page": () => import("@/components/Page/ListPage.vue")
+    "v-list-page": defineAsyncComponent(() => import("@/components/Page/ListPage.vue"))
   },
   mounted() {
 
     this.$eventBus.$on(`${this.name}_update`, this.loadList);
     this.init()
   },
-  destroyed() {
+  beforeUnmount() {
     this.$eventBus.$off(`${this.name}_update`, this.loadList);
   }
 };
@@ -1063,7 +1060,7 @@ export default {
   computed: pageComputed,
   methods: pageMethods,
   watch: {},
-  render(h) {
+  render() {
     let props = makeChildProps.call(this),
       listeners = makeChildListeners.call(this);
     return this.isInited ? h("v-list-page", {

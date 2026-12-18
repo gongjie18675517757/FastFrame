@@ -1,11 +1,11 @@
 <template>
   <div id="pageDashboard">
-    <v-container grid-list-xl fluid>
-      <v-layout row wrap="">
-        <v-flex lg3 sm6 xs12 v-for="(item,index) in miniStatistics" :key="index">
+    <v-container fluid>
+      <v-row>
+        <v-col lg="3" sm="6" cols="12" v-for="(item,index) in miniStatistics" :key="index">
           <MiniStatistic v-bind="item"/>
-        </v-flex>
-        <v-flex lg4 sm12 xs12 v-for="(item,index) in trending" :key="'c-trending'+index">
+        </v-col>
+        <v-col lg="4" sm="12" cols="12" v-for="(item,index) in trending" :key="'c-trending'+index">
           <CircleStatistic
             :title="item.subheading"
             :sub-title="item.headline"
@@ -14,14 +14,14 @@
             :color="item.linear.color"
             :value="item.linear.value"
           />
-        </v-flex>
-        <v-flex lg7 sm12 xs12>
+        </v-col>
+        <v-col lg="7" sm="12" cols="12">
           <plain-table></plain-table>
-        </v-flex>
-        <v-flex lg5 sm12 xs12>
+        </v-col>
+        <v-col lg="5" sm="12" cols="12">
           <plain-table-order></plain-table-order>
-        </v-flex>     
-      </v-layout>
+        </v-col>     
+      </v-row>
     </v-container>
   </div>
 </template>

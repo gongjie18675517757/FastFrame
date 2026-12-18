@@ -1,4 +1,3 @@
-import Vue from 'vue'
 import axios from 'axios'
 import router from '../router'
 import store from '../store'
@@ -61,7 +60,7 @@ axios.interceptors.response.use(function (response) {
     if (error.response && error.response.status) {
         switch (error.response.status) {
             case 401:
-                if (store.state.currUser && store.state.currUser.Id && router.history.current.path != '/login') {
+                if (store.state.currUser && store.state.currUser.Id && router.currentRoute.value.path != '/login') {
                     store.dispatch('logout')
                     store.dispatch('existsIdentity').catch(() => {
                         router.push({
@@ -89,7 +88,5 @@ axios.interceptors.response.use(function (response) {
     }
     return Promise.reject(error);
 });
-
-Vue.prototype.$http = axios;
 
 export default axios;

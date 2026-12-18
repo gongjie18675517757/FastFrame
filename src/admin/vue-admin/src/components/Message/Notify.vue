@@ -1,5 +1,5 @@
 <template>
-  <!-- <v-overlay :value="alerts.length>0" z-index="7"> -->
+  <!-- <v-overlay :model-value="alerts.length>0" z-index="7"> -->
   <div class="notify-container">
     <transition-group name="list" tag="div" class="notify-item-container">
       <v-card
@@ -8,10 +8,9 @@
         :key="item.Id"
         :style="{ 'z-index': item == curr ? '2' : null }"
         @click="currId = item.Id"
-        :ripple="false"
-        tile
+        :ripple="false" rounded="0"
       >
-        <v-toolbar flat dense tile>
+        <v-toolbar flat density="compact" rounded="0">
           <v-toolbar-title>{{ item.Title }}</v-toolbar-title>
           <v-spacer></v-spacer>
           <v-btn icon @click.stop="handleCose(item)">
@@ -23,7 +22,7 @@
         </v-card-text>
         <v-card-actions v-if="item.ToUrl">
           <v-spacer></v-spacer>
-          <v-btn text color="primary accent-4" @click="hanldeClickMore(item)">
+          <v-btn variant="text" color="primary accent-4" @click="hanldeClickMore(item)">
             查看详情
           </v-btn>
         </v-card-actions>

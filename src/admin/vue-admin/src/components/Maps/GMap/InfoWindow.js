@@ -1,3 +1,4 @@
+import h from "../../../utils/render";
 import Mark from "./Mark";
 import {
   Base
@@ -11,9 +12,9 @@ export default {
     lng: Number,
     lat: Number
   },
-  render(h) {
+  render() {
     return h('div', null, [
-      this.$slots.default,
+      this.$slots.default ? this.$slots.default() : [],
       h(Mark, {
         props: {
           lng: this.lng,

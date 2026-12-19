@@ -15,6 +15,7 @@ using FastFrame.Infrastructure.Module;
 using FastFrame.Infrastructure.Permission;
 using FastFrame.Infrastructure.Resource;
 using FastFrame.Infrastructure.RSAOperate;
+using FastFrame.Metadata;
 using FastFrame.Repository;
 using FastFrame.WebHost.Hubs;
 using FastFrame.WebHost.Middleware;
@@ -167,6 +168,11 @@ services
     .AddScoped<IApplicationSession, AppSessionProvider>()
     /*[phase2] service registrations*/
     .AddSingleton<ITenantContext, TenantContext>() /*[phase2-m6]*/
+    .AddSingleton<MetadataCache>() /*[phase2-m2]*/
+    .AddScoped<IModuleDefaultValueProvider, DefaultModuleDefaultValueProvider>() /*[phase2-m2]*/
+    .AddScoped<IMetadataProvider, ReflectionMetadataProvider>() /*[phase2-m2]*/
+    .AddScoped<IMetadataOverlayProvider, DbMetadataProvider>() /*[phase2-m2]*/
+    .AddScoped<IMetadataResolver, MetadataResolver>() /*[phase2-m2]*/
     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
     .AddScoped<IResourceProvider, LocalResourceProvider>()
     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))

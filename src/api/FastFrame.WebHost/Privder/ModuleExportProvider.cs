@@ -145,6 +145,10 @@ namespace FastFrame.WebHost.Privder
 
 
 
+                /*显式数据类型：与类型名等价，供控件注册表/导入导出使用*/
+                foreach (var item in fieldInfoStructs)
+                    item.DataType ??= item.Type;
+
                 /*模块信息*/
                 @struct = new ModuleStruct()
                 {
@@ -157,7 +161,12 @@ namespace FastFrame.WebHost.Privder
                     HasFiles = typeof(IHaveMultiFile).IsAssignableFrom(type),
                     HaveCheck = typeof(IHaveCheck).IsAssignableFrom(type),
                     HaveNumber = typeof(IHaveNumber).IsAssignableFrom(type),
+                    SchemaRevision = 1,
+                    AllowImport = false,
                 };
+
+                /*版本=内容哈希，实体特性变化时版本必须变化*/
+                @struct.Version = MetadataVersion.Compute(name, fieldInfoStructs);
 
                 cacheModuleKvs.Add(name, @struct);
             }

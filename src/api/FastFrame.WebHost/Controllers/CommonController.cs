@@ -6,6 +6,7 @@ using FastFrame.Infrastructure.RSAOperate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -16,10 +17,11 @@ using System.Text;
 namespace FastFrame.WebHost.Controllers
 {
     [AllowAnonymous]
-    public class CommonController(IModuleExportProvider moduleExportProvider, RSAProvider rsaProvider) : BaseController
+    public class CommonController(IModuleExportProvider moduleExportProvider, RSAProvider rsaProvider, IConfiguration configuration) : BaseController
     {
         private readonly IModuleExportProvider moduleExportProvider = moduleExportProvider;
         private readonly RSAProvider rsaProvider = rsaProvider;
+        private readonly IConfiguration configuration = configuration;
 
         /// <summary>
         /// 生成ID
@@ -37,9 +39,42 @@ namespace FastFrame.WebHost.Controllers
         /// <param name="typeName"></param>
         /// <returns></returns>
         [HttpGet("{typeName}")]
-        public ModuleStruct ModuleStruts(string typeName)
+        public ActionResult<ModuleStruct> ModuleStruts(string typeName)
         {
-            return moduleExportProvider.GetModuleStruts(typeName);
+            var module = moduleExportProvider.GetModuleStruts(typeName);
+            if (module == null)
+                return (ModuleStruct)null;
+
+            /*版本化开关关闭时保持原行为：不写ETag、不处理If-None-Match*/
+            if (!configuration.GetValue("Feature:MetaVersioning", true) || string.IsNullOrWhiteSpace(module.Version))
+                return module;
+
+            var etag = $"\"{module.Version}\"";
+            Response.Headers.ETag = etag;
+
+            var ifNoneMatch = Request.Headers.IfNoneMatch;
+            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => IsETagMatch(v, module.Version)))
+                return new StatusCodeResult(StatusCodes.Status304NotModified);
+
+            return module;
+        }
+
+        /// <summary>
+        /// 判断If-None-Match是否命中
+        /// </summary>
+        private static bool IsETagMatch(string value, string version)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+
+            var tag = value.Trim();
+            if (tag == "*")
+                return true;
+
+            if (tag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
+                tag = tag[2..];
+
+            return tag.Trim('"').Equals(version, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

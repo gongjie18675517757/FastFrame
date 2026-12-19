@@ -1,6 +1,7 @@
 ﻿global using AspectCore.Extensions.DependencyInjection;
 using FastFrame.Application;
 using FastFrame.Application.ExcelExport;
+using FastFrame.Application.Validation;
 using FastFrame.Entity;
 using FastFrame.Infrastructure;
 using FastFrame.Infrastructure.Cache;
@@ -173,6 +174,7 @@ services
     .AddScoped<IMetadataProvider, ReflectionMetadataProvider>() /*[phase2-m2]*/
     .AddScoped<IMetadataOverlayProvider, DbMetadataProvider>() /*[phase2-m2]*/
     .AddScoped<IMetadataResolver, MetadataResolver>() /*[phase2-m2]*/
+    .AddScoped<IRuleEngine, RuleEngine>() /*[phase2-m3]*/
     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
     .AddScoped<IResourceProvider, LocalResourceProvider>()
     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))

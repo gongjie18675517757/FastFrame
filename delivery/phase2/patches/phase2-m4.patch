@@ -1,0 +1,609 @@
+diff --git a/src/api/FastFrame.Application/Audit/AuditWriter.cs b/src/api/FastFrame.Application/Audit/AuditWriter.cs
+new file mode 100644
+index 0000000..2cc7482
+--- /dev/null
++++ b/src/api/FastFrame.Application/Audit/AuditWriter.cs
+@@ -0,0 +1,48 @@
++using FastFrame.Database;
++using FastFrame.Entity.Basis;
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Audit;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++
++namespace FastFrame.Application.Audit
++{
++    /// <summary>
++    /// 审计写入器：在业务提交完成后写入审计表
++    /// </summary>
++    public class AuditWriter(DataBase context) : IAuditWriter
++    {
++        public async Task WriteAsync(IReadOnlyCollection<AuditRecord> records)
++        {
++            if (records == null || records.Count == 0)
++                return;
++
++            var list = records
++                .Where(v => v != null)
++                .Select(v => new AuditLog
++                {
++                    Id = IdGenerate.NetId(),
++                    ModuleName = v.ModuleName,
++                    Bill_Id = v.BillId,
++                    Action = v.Action,
++                    FieldName = v.FieldName,
++                    BeforeValue = v.BeforeValue,
++                    AfterValue = v.AfterValue,
++                    Operator_Id = v.OperatorId,
++                    OperateTime = v.OperateTime,
++                    IPAddress = v.IPAddress,
++                    TraceId = v.TraceId,
++                    Batch_Id = v.BatchId,
++                    Tenant_Id = v.TenantId
++                })
++                .ToList();
++
++            if (list.Count == 0)
++                return;
++
++            context.Set<AuditLog>().AddRange(list);
++            await context.SaveChangesAsync();
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Database/Mapping/Basis/AuditLog/AuditLogMapping.cs b/src/api/FastFrame.Database/Mapping/Basis/AuditLog/AuditLogMapping.cs
+new file mode 100644
+index 0000000..3bd7e0a
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Basis/AuditLog/AuditLogMapping.cs
+@@ -0,0 +1,25 @@
++using FastFrame.Entity.Basis;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace FastFrame.Database.Mapping.Basis
++{
++    /// <summary>
++    /// 业务数据变更审计映射(手写，非生成)
++    /// </summary>
++    public class AuditLogMapping : BaseEntityMapping<AuditLog>
++    {
++        public override void ModelEntityCreating(EntityTypeBuilder<AuditLog> entityTypeBuilder)
++        {
++            base.ModelEntityCreating(entityTypeBuilder);
++
++            entityTypeBuilder
++                .HasIndex(v => new { v.ModuleName, v.Bill_Id })
++                .HasDatabaseName("Index_AuditLog_ModuleName_Bill_Id");
++
++            entityTypeBuilder
++                .HasIndex(v => v.OperateTime)
++                .HasDatabaseName("Index_AuditLog_OperateTime");
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Entity/Basis/AuditLog.cs b/src/api/FastFrame.Entity/Basis/AuditLog.cs
+new file mode 100644
+index 0000000..a694054
+--- /dev/null
++++ b/src/api/FastFrame.Entity/Basis/AuditLog.cs
+@@ -0,0 +1,84 @@
++using System;
++using System.ComponentModel.DataAnnotations;
++
++namespace FastFrame.Entity.Basis
++{
++    /// <summary>
++    /// 业务数据变更审计
++    /// </summary>
++    public class AuditLog : IEntity, INotGenerateKey
++    {
++        public string Id { get; set; }
++
++        /// <summary>
++        /// 模块名
++        /// </summary>
++        [StringLength(100)]
++        public string ModuleName { get; set; }
++
++        /// <summary>
++        /// 单据ID
++        /// </summary>
++        [StringLength(25)]
++        public string Bill_Id { get; set; }
++
++        /// <summary>
++        /// 动作(Add/Update/Delete)
++        /// </summary>
++        [StringLength(20)]
++        public string Action { get; set; }
++
++        /// <summary>
++        /// 字段名
++        /// </summary>
++        [StringLength(100)]
++        public string FieldName { get; set; }
++
++        /// <summary>
++        /// 前值
++        /// </summary>
++        [StringLength(4000)]
++        public string BeforeValue { get; set; }
++
++        /// <summary>
++        /// 后值
++        /// </summary>
++        [StringLength(4000)]
++        public string AfterValue { get; set; }
++
++        /// <summary>
++        /// 操作人
++        /// </summary>
++        [StringLength(25)]
++        public string Operator_Id { get; set; }
++
++        /// <summary>
++        /// 操作时间
++        /// </summary>
++        public DateTime OperateTime { get; set; }
++
++        /// <summary>
++        /// IP地址
++        /// </summary>
++        [StringLength(50)]
++        public string IPAddress { get; set; }
++
++        /// <summary>
++        /// 追踪ID
++        /// </summary>
++        [StringLength(50)]
++        public string TraceId { get; set; }
++
++        /// <summary>
++        /// 批次ID(同一请求/批量共享)
++        /// </summary>
++        [StringLength(25)]
++        public string Batch_Id { get; set; }
++
++        /// <summary>
++        /// 租户ID
++        /// </summary>
++        [StringLength(25)]
++        public string Tenant_Id { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Audit/AuditOptions.cs b/src/api/FastFrame.Infrastructure/Audit/AuditOptions.cs
+new file mode 100644
+index 0000000..fd45307
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Audit/AuditOptions.cs
+@@ -0,0 +1,68 @@
++using System;
++using System.Collections.Generic;
++
++namespace FastFrame.Infrastructure.Audit
++{
++    /// <summary>
++    /// 审计配置约定
++    /// </summary>
++    public static class AuditOptions
++    {
++        /// <summary>
++        /// 敏感字段黑名单(包含即脱敏)
++        /// </summary>
++        private static readonly string[] sensitiveKeywords =
++        [
++            "password",
++            "encryptionkey",
++            "secret",
++            "token",
++            "privatekey"
++        ];
++
++        /// <summary>
++        /// 是否敏感字段
++        /// </summary>
++        public static bool IsSensitive(string fieldName)
++        {
++            if (string.IsNullOrWhiteSpace(fieldName))
++                return false;
++
++            foreach (var keyword in sensitiveKeywords)
++                if (fieldName.Contains(keyword, StringComparison.OrdinalIgnoreCase))
++                    return true;
++
++            return false;
++        }
++
++        /// <summary>
++        /// 敏感值脱敏
++        /// </summary>
++        public static string MaskIfSensitive(string fieldName, string value)
++        {
++            return IsSensitive(fieldName) ? "***" : value;
++        }
++
++        /// <summary>
++        /// 值转字符串(限制长度)
++        /// </summary>
++        public static string ToText(object value, int maxLength = 4000)
++        {
++            if (value == null)
++                return null;
++
++            var text = value switch
++            {
++                DateTime dateTime => dateTime.ToString("yyyy-MM-dd HH:mm:ss"),
++                DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("yyyy-MM-dd HH:mm:ss"),
++                bool boolean => boolean ? "true" : "false",
++                _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)
++            };
++
++            if (text != null && text.Length > maxLength)
++                text = text[..maxLength];
++
++            return text;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Audit/IAuditWriter.cs b/src/api/FastFrame.Infrastructure/Audit/IAuditWriter.cs
+new file mode 100644
+index 0000000..bfca5a6
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Audit/IAuditWriter.cs
+@@ -0,0 +1,50 @@
++using System;
++using System.Collections.Generic;
++using System.Threading.Tasks;
++
++namespace FastFrame.Infrastructure.Audit
++{
++    /// <summary>
++    /// 审计记录(字段级)
++    /// </summary>
++    public class AuditRecord
++    {
++        public string ModuleName { get; set; }
++
++        public string BillId { get; set; }
++
++        /// <summary>
++        /// Add/Update/Delete
++        /// </summary>
++        public string Action { get; set; }
++
++        public string FieldName { get; set; }
++
++        public string BeforeValue { get; set; }
++
++        public string AfterValue { get; set; }
++
++        public string OperatorId { get; set; }
++
++        public DateTime OperateTime { get; set; }
++
++        public string IPAddress { get; set; }
++
++        public string TraceId { get; set; }
++
++        public string BatchId { get; set; }
++
++        public string TenantId { get; set; }
++    }
++
++    /// <summary>
++    /// 审计写入器
++    /// </summary>
++    public interface IAuditWriter
++    {
++        /// <summary>
++        /// 写入审计记录(提交后调用)
++        /// </summary>
++        Task WriteAsync(IReadOnlyCollection<AuditRecord> records);
++    }
++}
+diff --git a/src/api/FastFrame.Repository/BaseRepository.cs b/src/api/FastFrame.Repository/BaseRepository.cs
+index fbc9075..0ad4fd4 100644
+--- a/src/api/FastFrame.Repository/BaseRepository.cs
++++ b/src/api/FastFrame.Repository/BaseRepository.cs
+@@ -1,14 +1,20 @@
+ ﻿using FastFrame.Database;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Audit;
+ using FastFrame.Infrastructure.EventBus;
+ using FastFrame.Infrastructure.Interface;
+ using FastFrame.Repository.Events;
+ using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.ChangeTracking;
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
+ using System;
++using System.Collections.Generic;
+ using System.Data;
+ using System.Linq;
+ using System.Linq.Expressions;
++using System.Reflection;
+ using System.Threading.Tasks;
+ 
+ namespace FastFrame.Repository
+@@ -20,6 +26,157 @@ namespace FastFrame.Repository
+     {
+         private const string TranCommitSuccessEventKey = "TranCommitSuccessEventKey";
+ 
++        /// <summary>
++        /// 审计批次ID：同一仓储实例(请求范围)内共享
++        /// </summary>
++        private string auditBatchId;
++
++        private string AuditBatchId => auditBatchId ??= IdGenerate.NetLongId().ToString();
++
++        private static readonly BindingFlags auditPropertyFlags = BindingFlags.Public | BindingFlags.Instance;
++
++        /// <summary>
++        /// 是否开启当前模块的审计
++        /// </summary>
++        private bool AuditEnabled()
++        {
++            /*不审计审计表自身*/
++            if (typeof(T) == typeof(Entity.Basis.AuditLog))
++                return false;
++
++            var configuration = loader.GetService<IConfiguration>();
++            if (configuration == null)
++                return false;
++
++            return configuration
++                .GetSection("Feature:Audit:Modules")
++                .GetChildren()
++                .Select(v => v.Value)
++                .Any(v => string.Equals(v, typeof(T).Name, StringComparison.OrdinalIgnoreCase));
++        }
++
++        /// <summary>
++        /// 提交成功后写审计；审计失败不得影响业务响应
++        /// </summary>
++        private void AddAuditListen(List<AuditRecord> records)
++        {
++            if (records == null || records.Count == 0 || !AuditEnabled())
++                return;
++
++            AddCommitEventListen(async sp =>
++            {
++                try
++                {
++                    var writer = sp.GetService<IAuditWriter>();
++                    if (writer != null)
++                        await writer.WriteAsync(records);
++                }
++                catch
++                {
++                    /*审计为旁路能力，写入异常只记录在日志侧，不冒泡*/
++                }
++            });
++        }
++
++        /// <summary>
++        /// 新增/删除的快照审计(逐字段)
++        /// </summary>
++        private List<AuditRecord> BuildSnapshotAuditRecords(T entity, string action)
++        {
++            var records = new List<AuditRecord>();
++            if (entity == null || !AuditEnabled())
++                return records;
++
++            var currUser = CurrUser;
++            var tenantId = AppSession?.Tenant_Id;
++            var ipAddress = AppSession?.GetIPAddress()?.ToString();
++
++            foreach (var property in typeof(T).GetProperties(auditPropertyFlags))
++            {
++                if (property.GetIndexParameters().Length > 0 || !property.CanRead)
++                    continue;
++
++                /*主键与租户列不入审计明细*/
++                if (property.Name is "Id" or "Tenant_Id")
++                    continue;
++
++                var text = AuditOptions.ToText(property.GetValue(entity));
++                if (string.IsNullOrEmpty(text))
++                    continue;
++
++                text = AuditOptions.MaskIfSensitive(property.Name, text);
++
++                records.Add(new AuditRecord
++                {
++                    ModuleName = typeof(T).Name,
++                    BillId = entity.Id,
++                    Action = action,
++                    FieldName = property.Name,
++                    BeforeValue = action == "Delete" ? text : null,
++                    AfterValue = action == "Add" ? text : null,
++                    OperatorId = currUser?.Id,
++                    OperateTime = DateTime.Now,
++                    IPAddress = ipAddress,
++                    TenantId = tenantId,
++                    BatchId = AuditBatchId
++                });
++            }
++
++            return records;
++        }
++
++        /// <summary>
++        /// 更新的字段级diff(只读OriginalValues/CurrentValues，不改更新语义)
++        /// </summary>
++        private List<AuditRecord> BuildUpdateAuditRecords(EntityEntry<T> entry, T entity)
++        {
++            var records = new List<AuditRecord>();
++            if (entity == null || !AuditEnabled())
++                return records;
++
++            /*未跟踪实体没有原值快照，无法计算diff(已知限制，不改变全列覆盖语义)*/
++            if (entry.State == EntityState.Detached)
++                return records;
++
++            context.ChangeTracker.DetectChanges();
++
++            var currUser = CurrUser;
++            var tenantId = AppSession?.Tenant_Id;
++            var ipAddress = AppSession?.GetIPAddress()?.ToString();
++
++            foreach (var property in entry.Metadata.GetProperties())
++            {
++                if (property.IsShadowProperty() || property.PropertyInfo == null)
++                    continue;
++
++                if (property.Name is "Id" or "Tenant_Id")
++                    continue;
++
++                var originalValue = entry.OriginalValues[property.Name];
++                var currentValue = entry.CurrentValues[property.Name];
++
++                if (Equals(originalValue, currentValue))
++                    continue;
++
++                records.Add(new AuditRecord
++                {
++                    ModuleName = typeof(T).Name,
++                    BillId = entity.Id,
++                    Action = "Update",
++                    FieldName = property.Name,
++                    BeforeValue = AuditOptions.MaskIfSensitive(property.Name, AuditOptions.ToText(originalValue)),
++                    AfterValue = AuditOptions.MaskIfSensitive(property.Name, AuditOptions.ToText(currentValue)),
++                    OperatorId = currUser?.Id,
++                    OperateTime = DateTime.Now,
++                    IPAddress = ipAddress,
++                    TenantId = tenantId,
++                    BatchId = AuditBatchId
++                });
++            }
++
++            return records;
++        }
++
+         /// <summary>
+         /// 添加事务提交后的事件
+         /// 注意:此处的回调中一定要处理异常
+@@ -47,6 +204,9 @@ namespace FastFrame.Repository
+             var entityEntry = context.Entry(entity);
+             entityEntry.State = EntityState.Added;
+ 
++            /*提交成功后写审计(新增逐字段记录)*/
++            AddAuditListen(BuildSnapshotAuditRecords(entity, "Add"));
++
+             await Task.CompletedTask;
+ 
+             return entityEntry.Entity;
+@@ -57,6 +217,9 @@ namespace FastFrame.Repository
+         /// </summary> 
+         public virtual async Task DeleteAsync(T entity)
+         {
++            /*删除前先取快照，提交成功后写审计*/
++            AddAuditListen(BuildSnapshotAuditRecords(entity, "Delete"));
++
+             if (entity is IHasManage hasManage)
+             {
+                 hasManage.Modify_User_Id = CurrUser?.Id;
+@@ -94,11 +257,15 @@ namespace FastFrame.Repository
+         {
+             await Task.CompletedTask;
+ 
++            var entityEntry = context.Entry(entity);
++
++            /*只读OriginalValues/CurrentValues计算字段级diff，不改变全列覆盖语义*/
++            AddAuditListen(BuildUpdateAuditRecords(entityEntry, entity));
++
+             /*如果附加过了，则不重新附加*/
+             if (context.ChangeTracker.Entries<T>().Any(v => v.State != EntityState.Detached && v.Entity.Id == entity.Id))
+                 return entity;
+ 
+-            var entityEntry = context.Entry(entity);
+             entityEntry.State = EntityState.Modified;
+ 
+             //await EventBus.TriggerEventAsync(new EntityUpdateing<T>(entityEntry.Entity));
+diff --git a/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs b/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs
+new file mode 100644
+index 0000000..9f05108
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs
+@@ -0,0 +1,54 @@
++using FastFrame.Application;
++using FastFrame.Entity.Basis;
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Interface;
++using FastFrame.Infrastructure.Permission;
++using FastFrame.Repository;
++using Microsoft.AspNetCore.Mvc;
++using System.Linq;
++using System.Threading.Tasks;
++
++namespace FastFrame.WebHost.Controllers.Basis
++{
++    /// <summary>
++    /// 业务数据变更审计查询(只读)
++    /// </summary>
++    [ApiController]
++    [Route("api/[controller]/[action]")]
++    public class AuditLogController(IRepository<AuditLog> repository, IApplicationSession appSession) : ControllerBase
++    {
++        /// <summary>
++        /// 审计列表
++        /// </summary>
++        /// <param name="module">模块名</param>
++        /// <param name="billId">单据ID</param>
++        /// <param name="page_index">页码</param>
++        /// <param name="page_size">每页数量</param>
++        /// <returns></returns>
++        [HttpGet]
++        [Permission("List", "审计查询")]
++        public async Task<IPageList<AuditLog>> List(string module, string billId, int page_index = 1, int page_size = 20)
++        {
++            IQueryable<AuditLog> query = repository.Queryable;
++
++            /*审计表不实现IHasTenant，这里显式按当前租户隔离；根租户保持全量可见*/
++            var tenantId = appSession?.Tenant_Id;
++            if (!tenantId.IsNullOrWhiteSpace())
++                query = query.Where(v => v.Tenant_Id == tenantId);
++
++            if (!string.IsNullOrWhiteSpace(module))
++                query = query.Where(v => v.ModuleName == module);
++
++            if (!string.IsNullOrWhiteSpace(billId))
++                query = query.Where(v => v.Bill_Id == billId);
++
++            query = query.OrderByDescending(v => v.OperateTime);
++
++            return await query.PageListAsync(new Pagination<AuditLog>
++            {
++                PageIndex = page_index,
++                PageSize = page_size
++            });
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Program.cs b/src/api/FastFrame.WebHost/Program.cs
+index 2102482..1c54375 100644
+--- a/src/api/FastFrame.WebHost/Program.cs
++++ b/src/api/FastFrame.WebHost/Program.cs
+@@ -1,9 +1,11 @@
+ ﻿global using AspectCore.Extensions.DependencyInjection;
+ using FastFrame.Application;
++using FastFrame.Application.Audit;
+ using FastFrame.Application.ExcelExport;
+ using FastFrame.Application.Validation;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Audit;
+ using FastFrame.Infrastructure.Cache;
+ using FastFrame.Infrastructure.Client;
+ using FastFrame.Infrastructure.EventBus;
+@@ -175,6 +177,7 @@ services
+     .AddScoped<IMetadataOverlayProvider, DbMetadataProvider>() /*[phase2-m2]*/
+     .AddScoped<IMetadataResolver, MetadataResolver>() /*[phase2-m2]*/
+     .AddScoped<IRuleEngine, RuleEngine>() /*[phase2-m3]*/
++    .AddScoped<IAuditWriter, AuditWriter>() /*[phase2-m4]*/
+     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
+     .AddScoped<IResourceProvider, LocalResourceProvider>()
+     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))

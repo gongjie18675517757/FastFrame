@@ -1,0 +1,867 @@
+diff --git a/src/admin/vue-admin/src/generate.js b/src/admin/vue-admin/src/generate.js
+index 385c22f..aed3b97 100644
+--- a/src/admin/vue-admin/src/generate.js
++++ b/src/admin/vue-admin/src/generate.js
+@@ -6,6 +6,7 @@ import rules from './rules'
+ import store from './store'
+ 
+ const moduleStruts = {}
++const moduleVersions = {}
+ const cache_dic = {
+   hasNumberModules: {
+     is_init: false,
+@@ -60,17 +61,35 @@ export async function getHasNumberModules() {
+ 
+ /**
+  * 获取模块结构
++ * 缓存键为 name@version；拿不到版本或请求失败时回退旧逻辑(按 name 缓存)
+  * @param {*} name
+  */
+ export async function getModuleStrut(name = '') {
+   name = name.toLowerCase()
+   let localLock = await lock(name)
+   try {
+-    if (!moduleStruts[name]) {
+-      moduleStruts[name] = await $http.get(`/api/common/moduleStruts/${name}`)
++    const version = moduleVersions[name]
++    const cacheKey = version ? `${name}@${version}` : name
++    if (!moduleStruts[cacheKey]) {
++      try {
++        const res = await $http.get(`/api/common/moduleStruts/${name}`)
++        if (res && res.Version) {
++          moduleVersions[name] = res.Version
++          moduleStruts[`${name}@${res.Version}`] = res
++        } else {
++          /*后端未启用版本化(或无版本字段)时沿用旧缓存键*/
++          moduleStruts[name] = res
++        }
++        return res
++      } catch (e) {
++        /*请求失败时回退到已缓存的旧对象，避免页面白屏*/
++        if (moduleStruts[name]) 
++          return moduleStruts[name]
++        throw e
++      }
+     }
+ 
+-    return moduleStruts[name]
++    return moduleStruts[cacheKey]
+   } finally {
+     localLock.freed()
+   }
+diff --git a/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs b/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs
+index b66fe23..1ffa398 100644
+--- a/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs
++++ b/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs
+@@ -5,6 +5,7 @@ using FastFrame.Infrastructure.Interface;
+ using FastFrame.Infrastructure.Resource;
+ using FastFrame.Repository;
+ using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.Configuration;
+ using System;
+ using System.IO;
+ using System.Linq;
+@@ -19,16 +20,19 @@ namespace FastFrame.Application.Basis
+         private readonly ICacheProvider cacheProvider;
+         private readonly IResourceProvider resourceProvider;
+         private readonly IApplicationSession sessionProvider;
++        private readonly bool tenantNamespaceEnabled;
+ 
+         public ResourceService(IRepository<Resource> resourceRepository,
+                                ICacheProvider cacheProvider,
+                                IResourceProvider resourceProvider,
+-                               IApplicationSession sessionProvider)
++                               IApplicationSession sessionProvider,
++                               IConfiguration configuration)
+         {
+             this.resourceRepository = resourceRepository;
+             this.cacheProvider = cacheProvider;
+             this.resourceProvider = resourceProvider;
+             this.sessionProvider = sessionProvider;
++            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
+         }
+ 
+ 
+@@ -37,8 +41,18 @@ namespace FastFrame.Application.Basis
+             if (string.IsNullOrWhiteSpace(md5))
+                 return null;
+ 
+-            return await resourceRepository
+-                        .Where(r => r.MD5 == md5)
++            IQueryable<Resource> query = resourceRepository.Where(r => r.MD5 == md5);
++
++            /*租户命名空间开启时，MD5去重限定在同租户内；关闭时保持原有跨租户复用行为*/
++            if (tenantNamespaceEnabled)
++            {
++                var tenantId = sessionProvider?.Tenant_Id;
++                query = tenantId.IsNullOrWhiteSpace()
++                            ? query.Where(r => r.Tenant_Id == null)
++                            : query.Where(r => r.Tenant_Id == tenantId);
++            }
++
++            return await query
+                         .Select(r => r.Path)
+                         .FirstOrDefaultAsync();
+         }
+@@ -56,6 +70,13 @@ namespace FastFrame.Application.Basis
+             if (info == null)
+                 return null;
+ 
++            /*跨租户访问拒绝(历史 null 行仍按可读处理)*/
++            var currTenantId = sessionProvider?.Tenant_Id;
++            if (!currTenantId.IsNullOrWhiteSpace() &&
++                !info.Tenant_Id.IsNullOrWhiteSpace() &&
++                !string.Equals(info.Tenant_Id, currTenantId, StringComparison.Ordinal))
++                return null;
++
+             await cacheProvider.SetAsync(resourceId, info, TimeSpan.FromDays(1));
+ 
+             var resourceReader = await resourceProvider.ReadAsync(info.Path);
+@@ -105,6 +126,7 @@ namespace FastFrame.Application.Basis
+                 MD5 = md5,
+                 UploadTime = DateTime.Now,
+                 Uploader_Id = curr?.Id,
++                Tenant_Id = sessionProvider.Tenant_Id,
+                 Id = null
+             });
+ 
+diff --git a/src/api/FastFrame.Database/Mapping/Basis/Resource/ResourceMapping.cs b/src/api/FastFrame.Database/Mapping/Basis/Resource/ResourceMapping.cs
+new file mode 100644
+index 0000000..fd44845
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Basis/Resource/ResourceMapping.cs
+@@ -0,0 +1,32 @@
++using FastFrame.Entity.Basis;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++using System.Linq;
++
++namespace FastFrame.Database.Mapping.Basis
++{
++	/// <summary>
++	/// 资源(非生成部分)：租户列显式映射
++	/// </summary>
++	/// <remarks>
++	/// 生成器只覆盖 .template.cs，本文件不会被重跑覆盖。
++	/// 不改 BaseEntityMapping 的全局租户列块，租户列只在具体映射内显式配置。
++	/// </remarks>
++	public partial class ResourceMapping
++	{
++		public override void ModelEntityCreating(EntityTypeBuilder<Resource> entityTypeBuilder)
++		{
++			base.ModelEntityCreating(entityTypeBuilder);
++
++			entityTypeBuilder
++				.Property(v => v.Tenant_Id)
++				.HasColumnName(nameof(Resource.Tenant_Id))
++				.HasMaxLength(25)
++				.IsUnicode();
++
++			/*基础映射对以Id结尾的属性已自动建索引，这里保证列存在索引且名称固定*/
++			if (!entityTypeBuilder.Metadata.GetIndexes().Any(v => v.Properties.Any(p => p.Name == nameof(Resource.Tenant_Id))))
++				entityTypeBuilder.HasIndex(v => v.Tenant_Id).HasDatabaseName($"Index_{nameof(Resource)}_Tenant_Id");
++		}
++	}
++}
+diff --git a/src/api/FastFrame.Entity/Basis/Resource.cs b/src/api/FastFrame.Entity/Basis/Resource.cs
+index 00971a1..a79d7dc 100644
+--- a/src/api/FastFrame.Entity/Basis/Resource.cs
++++ b/src/api/FastFrame.Entity/Basis/Resource.cs
+@@ -48,6 +48,12 @@ namespace FastFrame.Entity.Basis
+         /// </summary>
+         public DateTime UploadTime { get; set; }
+ 
++        /// <summary>
++        /// 租户ID(根租户为null)
++        /// </summary>
++        [Exclude]
++        public string Tenant_Id { get; set; }
++
+         public string Id { get; set; }
+ 
+ 
+diff --git a/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs b/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs
+index 91eda77..eeefe8f 100644
+--- a/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs
++++ b/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs
+@@ -1,6 +1,8 @@
+ ﻿using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.Cache;
++using FastFrame.Infrastructure.Identity;
+ using FastFrame.Infrastructure.Lock;
++using Microsoft.Extensions.Configuration;
+ using System;
+ using System.Threading.Tasks;
+ 
+@@ -12,13 +14,19 @@ namespace FastFrame.Infrastructure.Cache
+         private readonly StackExchange.Redis.ConnectionMultiplexer redisClient;
+         private readonly int defaultDatabase;
+         private readonly string prefix;
++        private readonly ITenantContext tenantContext;
++        private readonly bool tenantNamespaceEnabled;
+ 
+-        public CacheProvider(StackExchange.Redis.ConnectionMultiplexer redisClient)
++        public CacheProvider(StackExchange.Redis.ConnectionMultiplexer redisClient,
++                             ITenantContext tenantContext,
++                             IConfiguration configuration)
+         {
+             this.redisClient = redisClient;
+             var configurationOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisClient.Configuration);
+             defaultDatabase = configurationOptions.DefaultDatabase ?? -1;
+             prefix = configurationOptions.ChannelPrefix;
++            this.tenantContext = tenantContext;
++            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
+         }
+ 
+ 
+@@ -40,7 +48,14 @@ namespace FastFrame.Infrastructure.Cache
+ 
+         private string ConvertKey(string key)
+         {
+-            return ConvertKey(key, prefix);
++            var converted = ConvertKey(key, prefix);
++
++            /*租户命名空间隔离：关闭时保持原有行为*/
++            if (!tenantNamespaceEnabled)
++                return converted;
++
++            var tenantId = tenantContext?.TenantId;
++            return $"{(tenantId.IsNullOrWhiteSpace() ? "global" : tenantId)}:{converted}";
+         }
+ 
+ 
+diff --git a/src/api/FastFrame.Infrastructure/Identity/ITenantContext.cs b/src/api/FastFrame.Infrastructure/Identity/ITenantContext.cs
+new file mode 100644
+index 0000000..04403fa
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Identity/ITenantContext.cs
+@@ -0,0 +1,58 @@
++using System;
++
++namespace FastFrame.Infrastructure.Identity
++{
++    /// <summary>
++    /// 租户上下文
++    /// </summary>
++    public interface ITenantContext
++    {
++        /// <summary>
++        /// 当前租户ID(根租户为null)
++        /// </summary>
++        string TenantId { get; }
++
++        /// <summary>
++        /// 设置当前租户ID
++        /// </summary>
++        /// <param name="tenantId"></param>
++        void Set(string tenantId);
++
++        /// <summary>
++        /// 压入租户ID，返回的对象释放时恢复上一个值(供非HTTP场景使用)
++        /// </summary>
++        /// <param name="tenantId"></param>
++        /// <returns></returns>
++        IDisposable Push(string tenantId);
++    }
++
++    /// <summary>
++    /// 基于AsyncLocal的租户上下文
++    /// </summary>
++    public class TenantContext : ITenantContext
++    {
++        private static readonly AsyncLocal<string> current = new();
++
++        public string TenantId => current.Value;
++
++        public void Set(string tenantId)
++        {
++            current.Value = tenantId;
++        }
++
++        public IDisposable Push(string tenantId)
++        {
++            var previous = current.Value;
++            current.Value = tenantId;
++            return new RestoreScope(previous);
++        }
++
++        private sealed class RestoreScope(string previous) : IDisposable
++        {
++            public void Dispose()
++            {
++                current.Value = previous;
++            }
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+new file mode 100644
+index 0000000..e505ad8
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+@@ -0,0 +1,40 @@
++namespace FastFrame.Infrastructure.Module
++{
++    /// <summary>
++    /// ETag / If-None-Match 匹配(纯函数，便于单测)
++    /// </summary>
++    public static class ETagMatcher
++    {
++        /// <summary>
++        /// 判断If-None-Match头是否与当前版本匹配
++        /// 支持：逗号分隔的多值、W/弱标签、*、大小写不敏感、带/不带双引号
++        /// </summary>
++        /// <param name="ifNoneMatchValue">单个If-None-Match头值</param>
++        /// <param name="version">当前版本</param>
++        /// <returns></returns>
++        public static bool Matches(string ifNoneMatchValue, string version)
++        {
++            if (string.IsNullOrWhiteSpace(ifNoneMatchValue) || string.IsNullOrWhiteSpace(version))
++                return false;
++
++            foreach (var item in ifNoneMatchValue.Split(','))
++            {
++                var tag = item.Trim();
++                if (tag.Length == 0)
++                    continue;
++
++                if (tag == "*")
++                    return true;
++
++                if (tag.StartsWith("W/", System.StringComparison.OrdinalIgnoreCase))
++                    tag = tag[2..].Trim();
++
++                tag = tag.Trim('"');
++                if (tag.Equals(version, System.StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
+new file mode 100644
+index 0000000..c69a111
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
+@@ -0,0 +1,64 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Security.Cryptography;
++using System.Text;
++
++namespace FastFrame.Infrastructure.Module
++{
++    /// <summary>
++    /// 元数据版本计算(纯函数，无IO/DI)
++    /// </summary>
++    public static class MetadataVersion
++    {
++        /// <summary>
++        /// 版本号长度
++        /// </summary>
++        private const int VersionLength = 16;
++
++        /// <summary>
++        /// 计算模块元数据版本：对"模块名 + 字段稳定序列化"做SHA256取前16位
++        /// </summary>
++        /// <param name="name">模块名</param>
++        /// <param name="fields">字段列表</param>
++        /// <returns></returns>
++        public static string Compute(string name, IEnumerable<ModuleFieldStrut> fields)
++        {
++            var builder = new StringBuilder();
++            builder.Append(name ?? string.Empty).Append('\n');
++
++            foreach (var field in (fields ?? Enumerable.Empty<ModuleFieldStrut>())
++                                    .Where(v => v != null)
++                                    .OrderBy(v => v.Name, StringComparer.Ordinal))
++            {
++                builder
++                    .Append(field.Name).Append('\u001f')
++                    .Append(field.Type).Append('\u001f')
++                    .Append(field.Description).Append('\u001f')
++                    .Append(field.Hide).Append('\u001f')
++                    .Append(field.Readonly).Append('\u001f')
++                    .Append(field.Relate).Append('\u001f')
++                    .Append(field.RelateKeyFieldName).Append('\u001f')
++                    .Append(field.RelateIsTree).Append('\u001f')
++                    .Append(field.IsRequired).Append('\u001f')
++                    .Append(field.Length).Append('\u001f')
++                    .Append(field.IsLink).Append('\u001f')
++                    .Append(field.EnumItemInfo).Append('\u001f')
++                    .Append(string.Join(",", field.GroupNames ?? Array.Empty<string>())).Append('\u001f')
++                    .Append(string.Join(",", (field.EnumValues ?? Enumerable.Empty<KeyValuePair<string, string>>())
++                                              .Select(v => $"{v.Key}={v.Value}")))
++                    .Append('\u001f')
++                    /*规则必须参与版本计算，否则只改规则时ETag不变*/
++                    .Append(string.Join(",", (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
++                                              .Where(v => v != null)
++                                              .OrderBy(v => v.RuleName, StringComparer.Ordinal)
++                                              .ThenBy(v => string.Join("|", v.RulePars ?? Array.Empty<string>()), StringComparer.Ordinal)
++                                              .Select(v => $"{v.RuleName}={string.Join("|", v.RulePars ?? Array.Empty<string>())}@{v.Message}")))
++                    .Append('\n');
++            }
++
++            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
++            return Convert.ToHexString(hash)[..VersionLength].ToLowerInvariant();
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+index 1f4a63a..5ff5f4d 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+@@ -14,5 +14,10 @@
+         public string RuleName { get; }
+ 
+         public string[] RulePars { get; }
++
++        /// <summary>
++        /// 自定义错误信息(为空时使用内置提示)
++        /// </summary>
++        public string Message { get; set; }
+     } 
+ }
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
+index 1e36f34..1457f73 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
+@@ -80,7 +80,37 @@ namespace FastFrame.Infrastructure.Module
+         /// <summary>
+         /// 是否主要字段
+         /// </summary>
+-        public bool IsLink { get; set; } 
++        public bool IsLink { get; set; }
++
++        /// <summary>
++        /// 数据类型(与Type等价的显式声明，供控件注册表使用)
++        /// </summary>
++        public string DataType { get; set; }
++
++        /// <summary>
++        /// 控件标识
++        /// </summary>
++        public string Widget { get; set; }
++
++        /// <summary>
++        /// 控件参数
++        /// </summary>
++        public Dictionary<string, object> Props { get; set; }
++
++        /// <summary>
++        /// 排序值
++        /// </summary>
++        public int? OrderVal { get; set; }
++
++        /// <summary>
++        /// 权限标识
++        /// </summary>
++        public string Permission { get; set; }
++
++        /// <summary>
++        /// 扩展信息
++        /// </summary>
++        public Dictionary<string, object> Ext { get; set; }
+     }
+ 
+ 
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs b/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs
+index 52b731b..6c09dac 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs
+@@ -50,5 +50,25 @@ namespace FastFrame.Infrastructure.Module
+         /// </summary>
+         public bool HaveCheck { get; set; }
+         public bool HaveNumber { get; set; }
++
++        /// <summary>
++        /// 元数据版本(内容哈希，前16位)
++        /// </summary>
++        public string Version { get; set; }
++
++        /// <summary>
++        /// 结构修订号
++        /// </summary>
++        public int? SchemaRevision { get; set; }
++
++        /// <summary>
++        /// 租户ID(根租户为null)
++        /// </summary>
++        public string Tenant_Id { get; set; }
++
++        /// <summary>
++        /// 是否允许Excel导入
++        /// </summary>
++        public bool AllowImport { get; set; }
+     }
+ }
+diff --git a/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+new file mode 100644
+index 0000000..c08033e
+--- /dev/null
++++ b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+@@ -0,0 +1,50 @@
++using FastFrame.Infrastructure.Module;
++using Microsoft.VisualStudio.TestTools.UnitTesting;
++using System.Collections.Generic;
++
++namespace FastFrame.Test
++{
++    /// <summary>
++    /// 阶段二可离线验证的修复回归(M1)
++    /// </summary>
++    [TestClass]
++    public class Phase2MetadataTests
++    {
++        /// <summary>
++        /// P-05：规则变化必须改变元数据版本(ETag)
++        /// </summary>
++        [TestMethod]
++        public void MetadataVersion_ChangesWhenRulesChange()
++        {
++            var fields = new List<ModuleFieldStrut>
++            {
++                new()
++                {
++                    Name = "Name",
++                    Type = "String",
++                    Rules = [new ModuleFieldRule("required")]
++                }
++            };
++
++            var before = MetadataVersion.Compute("dept", fields);
++
++            fields[0].Rules = [new ModuleFieldRule("stringLength", "1", "20")];
++
++            var after = MetadataVersion.Compute("dept", fields);
++
++            Assert.AreNotEqual(before, after);
++        }
++
++        /// <summary>
++        /// P-08：If-None-Match 单头多值/弱标签/星号/大小写
++        /// </summary>
++        [TestMethod]
++        public void ETagMatcher_MatchesMultiValueWeakTagAndStar()
++        {
++            Assert.IsTrue(ETagMatcher.Matches("\"other\", W/\"v1\"", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("*", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("\"V1\"", "v1"));
++            Assert.IsFalse(ETagMatcher.Matches("\"other\", \"v2\"", "v1"));
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Controllers/CommonController.cs b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
+index 04b400b..f41c8a5 100644
+--- a/src/api/FastFrame.WebHost/Controllers/CommonController.cs
++++ b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
+@@ -6,6 +6,7 @@ using FastFrame.Infrastructure.RSAOperate;
+ using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
+ using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.Configuration;
+ using System.Collections.Generic;
+ using System.Diagnostics;
+ using System.Linq;
+@@ -16,10 +17,11 @@ using System.Text;
+ namespace FastFrame.WebHost.Controllers
+ {
+     [AllowAnonymous]
+-    public class CommonController(IModuleExportProvider moduleExportProvider, RSAProvider rsaProvider) : BaseController
++    public class CommonController(IModuleExportProvider moduleExportProvider, RSAProvider rsaProvider, IConfiguration configuration) : BaseController
+     {
+         private readonly IModuleExportProvider moduleExportProvider = moduleExportProvider;
+         private readonly RSAProvider rsaProvider = rsaProvider;
++        private readonly IConfiguration configuration = configuration;
+ 
+         /// <summary>
+         /// 生成ID
+@@ -37,9 +39,24 @@ namespace FastFrame.WebHost.Controllers
+         /// <param name="typeName"></param>
+         /// <returns></returns>
+         [HttpGet("{typeName}")]
+-        public ModuleStruct ModuleStruts(string typeName)
++        public ActionResult<ModuleStruct> ModuleStruts(string typeName)
+         {
+-            return moduleExportProvider.GetModuleStruts(typeName);
++            var module = moduleExportProvider.GetModuleStruts(typeName);
++            if (module == null)
++                return (ModuleStruct)null;
++
++            /*版本化开关关闭时保持原行为：不写ETag、不处理If-None-Match*/
++            if (!configuration.GetValue("Feature:MetaVersioning", true) || string.IsNullOrWhiteSpace(module.Version))
++                return module;
++
++            var etag = $"\"{module.Version}\"";
++            Response.Headers.ETag = etag;
++
++            var ifNoneMatch = Request.Headers.IfNoneMatch;
++            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => ETagMatcher.Matches(v, module.Version)))
++                return new StatusCodeResult(StatusCodes.Status304NotModified);
++
++            return module;
+         }
+ 
+         /// <summary>
+diff --git a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+index 67ef162..ec8c5c3 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+@@ -90,6 +90,13 @@ namespace FastFrame.WebHost.Middleware
+                 var resource_name = groups["resource_name"].Value;
+ 
+                 var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(resource_id);
++                /*资源不存在或跨租户被拒绝时返回404，避免空引用导致500*/
++                if (resourceStreamInfo == null)
++                {
++                    await NotFound(context);
++                    return;
++                }
++
+                 var reader = resourceStreamInfo.GetResourceReader();
+                 if (!reader.Exists())
+                 {
+@@ -238,6 +245,12 @@ namespace FastFrame.WebHost.Middleware
+                 {
+                     var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(file_id);
+ 
++                    if (resourceStreamInfo == null)
++                    {
++                        await NotFound(context);
++                        return;
++                    }
++
+                     if (!resourceStreamInfo.GetResourceReader().TryGetLocalFileFullName(out var file_name))
+                     {
+                         await NotFound(context);
+diff --git a/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs
+new file mode 100644
+index 0000000..463fe2c
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs
+@@ -0,0 +1,23 @@
++using FastFrame.Infrastructure.Identity;
++using FastFrame.Infrastructure.Interface;
++using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.DependencyInjection;
++using System.Threading.Tasks;
++
++namespace FastFrame.WebHost.Middleware
++{
++    /// <summary>
++    /// 填充租户上下文(必须在AppSessionInitMiddleware之后)
++    /// </summary>
++    public class TenantContextMiddleware(RequestDelegate next)
++    {
++        public async Task Invoke(HttpContext context)
++        {
++            var tenantContext = context.RequestServices.GetService<ITenantContext>();
++            var appSession = context.RequestServices.GetService<IApplicationSession>();
++
++            using var scope = tenantContext?.Push(appSession?.Tenant_Id);
++            await next(context);
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs b/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
+index dddb97f..9694c8a 100644
+--- a/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
+@@ -15,13 +15,14 @@ namespace FastFrame.WebHost.Privder
+ {
+     public class AppSessionProvider(IHttpContextAccessor httpContextAccessor,
+                                     IMemoryCache memoryCache,
+-                                    IHostEnvironment hostEnvironment) : IApplicationSession
++                                    IHostEnvironment hostEnvironment,
++                                    ITenantContext tenantContext) : IApplicationSession
+     {
+         private Tenant tenant;
+ 
+         public ICurrUser CurrUser { get; private set; }
+ 
+-        public string Tenant_Id => tenant?.Tenant_Id;
++        public string Tenant_Id => tenantContext?.TenantId ?? tenant?.Tenant_Id;
+ 
+         public string ApplicationRootPath => hostEnvironment.IsProduction() ?
+                     hostEnvironment?.ContentRootPath ?? AppDomain.CurrentDomain.BaseDirectory :
+@@ -153,6 +154,9 @@ namespace FastFrame.WebHost.Privder
+             {
+                 tenant = new Tenant();
+             }
++
++            /*租户上下文由会话统一填充，非HTTP场景可通过Push/Set显式指定*/
++            tenantContext?.Set(tenant?.Tenant_Id);
+         }
+     }
+ }
+\ No newline at end of file
+diff --git a/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs b/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
+index 9c483a8..4591883 100644
+--- a/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
+@@ -1,8 +1,11 @@
+ ﻿using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Identity;
+ using FastFrame.Infrastructure.Resource;
+ using FastFrame.WebHost.Middleware;
++using Microsoft.Extensions.Configuration;
+ using Microsoft.Extensions.Options;
+ using System;
++using System.Collections.Generic;
+ using System.IO;
+ using System.Runtime.InteropServices;
+ using System.Text.RegularExpressions;
+@@ -16,10 +19,16 @@ namespace FastFrame.WebHost.Privder
+     public class LocalResourceProvider : IResourceProvider
+     {
+         private readonly IOptionsMonitor<ResourceOption> option;
++        private readonly ITenantContext tenantContext;
++        private readonly bool tenantNamespaceEnabled;
+ 
+-        public LocalResourceProvider(IOptionsMonitor<ResourceOption> option)
++        public LocalResourceProvider(IOptionsMonitor<ResourceOption> option,
++                                     ITenantContext tenantContext,
++                                     IConfiguration configuration)
+         {
+             this.option = option;
++            this.tenantContext = tenantContext;
++            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
+         }
+ 
+ 
+@@ -32,23 +41,48 @@ namespace FastFrame.WebHost.Privder
+         public async Task<IResourceReader> ReadAsync(string relativelyPath)
+         {
+             await Task.CompletedTask;
+-            var path = GetFilePath(relativelyPath);
++            var path = GetReadFilePath(relativelyPath);
+             return new LocalResourceReader(path, relativelyPath);
+         }
+ 
++        /// <summary>
++        /// 读取路径双探：先新路径(带租户段)，不存在再回退旧路径(保证存量文件可读)
++        /// </summary>
++        private string GetReadFilePath(string relativelyPath)
++        {
++            var tenantId = tenantContext?.TenantId;
++            if (!tenantId.IsNullOrWhiteSpace() &&
++                !relativelyPath.IsNullOrWhiteSpace() &&
++                !relativelyPath.Replace("\\", "/").StartsWith($"{tenantId}/", StringComparison.OrdinalIgnoreCase))
++            {
++                var prefixedPath = GetFilePath(Path.Combine(tenantId, relativelyPath));
++                if (File.Exists(prefixedPath))
++                    return prefixedPath;
++            }
++
++            return GetFilePath(relativelyPath);
++        }
++
+         /// <summary>
+         /// 生成一个目录(相对路径)
+         /// </summary>
+         /// <returns></returns>
+         public string MakeDirectoryAsRelativelyPath()
+         {
++            var parts = new List<string>();
++
++            /*租户命名空间：开关关闭时落旧路径*/
++            var tenantId = tenantContext?.TenantId;
++            if (tenantNamespaceEnabled && !tenantId.IsNullOrWhiteSpace())
++                parts.Add(tenantId);
++
+             /*目录的相对路径*/
+-            var dir_relativelyPath = Path.Combine($"{DateTime.Now.Year}",
+-                                              $"{DateTime.Now.Month}",
+-                                              $"{DateTime.Now.Day}",
+-                                              IdGenerate.NetLongId().ToString());
++            parts.Add($"{DateTime.Now.Year}");
++            parts.Add($"{DateTime.Now.Month}");
++            parts.Add($"{DateTime.Now.Day}");
++            parts.Add(IdGenerate.NetLongId().ToString());
+ 
+-            return dir_relativelyPath;
++            return Path.Combine(parts.ToArray());
+         }
+ 
+         /// <summary>
+diff --git a/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs b/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs
+index 8cc4293..820681e 100644
+--- a/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs
+@@ -145,6 +145,10 @@ namespace FastFrame.WebHost.Privder
+ 
+ 
+ 
++                /*显式数据类型：与类型名等价，供控件注册表/导入导出使用*/
++                foreach (var item in fieldInfoStructs)
++                    item.DataType ??= item.Type;
++
+                 /*模块信息*/
+                 @struct = new ModuleStruct()
+                 {
+@@ -157,8 +161,13 @@ namespace FastFrame.WebHost.Privder
+                     HasFiles = typeof(IHaveMultiFile).IsAssignableFrom(type),
+                     HaveCheck = typeof(IHaveCheck).IsAssignableFrom(type),
+                     HaveNumber = typeof(IHaveNumber).IsAssignableFrom(type),
++                    SchemaRevision = 1,
++                    AllowImport = false,
+                 };
+ 
++                /*版本=内容哈希，实体特性变化时版本必须变化*/
++                @struct.Version = MetadataVersion.Compute(name, fieldInfoStructs);
++
+                 cacheModuleKvs.Add(name, @struct);
+             }
+ 
+diff --git a/src/api/FastFrame.WebHost/Program.cs b/src/api/FastFrame.WebHost/Program.cs
+index 986e814..46f0be1 100644
+--- a/src/api/FastFrame.WebHost/Program.cs
++++ b/src/api/FastFrame.WebHost/Program.cs
+@@ -165,6 +165,8 @@ services
+     })
+     .AddScoped<IModuleExportProvider, ModuleExportProvider>()
+     .AddScoped<IApplicationSession, AppSessionProvider>()
++    /*[phase2] service registrations*/
++    .AddSingleton<ITenantContext, TenantContext>() /*[phase2-m6]*/
+     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
+     .AddScoped<IResourceProvider, LocalResourceProvider>()
+     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))
+@@ -339,6 +341,9 @@ app.UseSession();
+ /*初始化应用会话状态*/
+ app.UseMiddleware<AppSessionInitMiddleware>();
+ 
++/*[phase2-m6] 填充租户上下文(必须在会话初始化之后)*/
++app.UseMiddleware<TenantContextMiddleware>();
++
+ /*创建文件目录用于上传文件*/
+ var root_dir = new DirectoryInfo(Configuration.GetSection("ResourceOption:BasePath").Value);
+ if (!root_dir.Exists)
+diff --git a/src/api/FastFrame.WebHost/appsettings.json b/src/api/FastFrame.WebHost/appsettings.json
+index 3448afc..5a0583a 100644
+--- a/src/api/FastFrame.WebHost/appsettings.json
++++ b/src/api/FastFrame.WebHost/appsettings.json
+@@ -11,6 +11,21 @@
+     "FrameOptions": "DENY",
+     "EnforceHttps": false
+   },
++  "Feature": {
++    "MetaVersioning": true,
++    "MetaOverlay": false,
++    "ServerValidation": {
++      "Modules": []
++    },
++    "Audit": {
++      "Modules": []
++    },
++    "ExcelImport": {
++      "Enabled": false,
++      "Modules": []
++    },
++    "TenantNamespace": false
++  },
+   "ConnectionStrings": {
+     "Local_Mysql": "server=localhost;database=db_FastFrame;user=root;password=;port=3306;Allow User Variables=True",
+     "RedisConnection": "localhost,channelPrefix=f:,defaultDatabase=0"

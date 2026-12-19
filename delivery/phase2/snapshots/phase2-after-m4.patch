@@ -1,0 +1,3657 @@
+diff --git a/src/admin/vue-admin/src/generate.js b/src/admin/vue-admin/src/generate.js
+index 385c22f..aed3b97 100644
+--- a/src/admin/vue-admin/src/generate.js
++++ b/src/admin/vue-admin/src/generate.js
+@@ -6,6 +6,7 @@ import rules from './rules'
+ import store from './store'
+ 
+ const moduleStruts = {}
++const moduleVersions = {}
+ const cache_dic = {
+   hasNumberModules: {
+     is_init: false,
+@@ -60,17 +61,35 @@ export async function getHasNumberModules() {
+ 
+ /**
+  * 获取模块结构
++ * 缓存键为 name@version；拿不到版本或请求失败时回退旧逻辑(按 name 缓存)
+  * @param {*} name
+  */
+ export async function getModuleStrut(name = '') {
+   name = name.toLowerCase()
+   let localLock = await lock(name)
+   try {
+-    if (!moduleStruts[name]) {
+-      moduleStruts[name] = await $http.get(`/api/common/moduleStruts/${name}`)
++    const version = moduleVersions[name]
++    const cacheKey = version ? `${name}@${version}` : name
++    if (!moduleStruts[cacheKey]) {
++      try {
++        const res = await $http.get(`/api/common/moduleStruts/${name}`)
++        if (res && res.Version) {
++          moduleVersions[name] = res.Version
++          moduleStruts[`${name}@${res.Version}`] = res
++        } else {
++          /*后端未启用版本化(或无版本字段)时沿用旧缓存键*/
++          moduleStruts[name] = res
++        }
++        return res
++      } catch (e) {
++        /*请求失败时回退到已缓存的旧对象，避免页面白屏*/
++        if (moduleStruts[name]) 
++          return moduleStruts[name]
++        throw e
++      }
+     }
+ 
+-    return moduleStruts[name]
++    return moduleStruts[cacheKey]
+   } finally {
+     localLock.freed()
+   }
+diff --git a/src/api/FastFrame.Application/Audit/AuditWriter.cs b/src/api/FastFrame.Application/Audit/AuditWriter.cs
+new file mode 100644
+index 0000000..2cc7482
+--- /dev/null
++++ b/src/api/FastFrame.Application/Audit/AuditWriter.cs
+@@ -0,0 +1,48 @@
++using FastFrame.Database;
++using FastFrame.Entity.Basis;
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Audit;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++
++namespace FastFrame.Application.Audit
++{
++    /// <summary>
++    /// 审计写入器：在业务提交完成后写入审计表
++    /// </summary>
++    public class AuditWriter(DataBase context) : IAuditWriter
++    {
++        public async Task WriteAsync(IReadOnlyCollection<AuditRecord> records)
++        {
++            if (records == null || records.Count == 0)
++                return;
++
++            var list = records
++                .Where(v => v != null)
++                .Select(v => new AuditLog
++                {
++                    Id = IdGenerate.NetId(),
++                    ModuleName = v.ModuleName,
++                    Bill_Id = v.BillId,
++                    Action = v.Action,
++                    FieldName = v.FieldName,
++                    BeforeValue = v.BeforeValue,
++                    AfterValue = v.AfterValue,
++                    Operator_Id = v.OperatorId,
++                    OperateTime = v.OperateTime,
++                    IPAddress = v.IPAddress,
++                    TraceId = v.TraceId,
++                    Batch_Id = v.BatchId,
++                    Tenant_Id = v.TenantId
++                })
++                .ToList();
++
++            if (list.Count == 0)
++                return;
++
++            context.Set<AuditLog>().AddRange(list);
++            await context.SaveChangesAsync();
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Application/Base/BaseService.cs b/src/api/FastFrame.Application/Base/BaseService.cs
+index 4e76ca0..f2f4dcb 100644
+--- a/src/api/FastFrame.Application/Base/BaseService.cs
++++ b/src/api/FastFrame.Application/Base/BaseService.cs
+@@ -1,5 +1,6 @@
+ ﻿using AspectCore.DependencyInjection;
+ using FastFrame.Application.Events;
++using FastFrame.Application.Validation;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.EventBus;
+@@ -255,11 +256,26 @@ namespace FastFrame.Application
+ 
+ 
+ 
++        /// <summary>
++        /// 服务端校验(按模块白名单开启；默认全关)
++        /// </summary>
++        private async Task ValidateInputAsync(TDto input, RulePhase phase)
++        {
++            var ruleEngine = loader.GetService<IRuleEngine>();
++            if (ruleEngine == null)
++                return;
++
++            await ruleEngine.ValidateAsync(typeof(TEntity).Name, input, phase);
++        }
++
+         /// <summary>
+         /// 新增
+         /// </summary>  
+         public virtual async Task<string> AddAsync(TDto input)
+         {
++            /*服务端校验必须在MapTo之前，错误才能定位到入参字段*/
++            await ValidateInputAsync(input, RulePhase.Create);
++
+             var entity = input.MapTo<TDto, TEntity>();
+ 
+             /*写审计字段*/
+@@ -388,6 +404,9 @@ namespace FastFrame.Application
+         /// </summary>  
+         public virtual async Task UpdateAsync(TDto input)
+         {
++            /*服务端校验必须在MapSet之前，错误才能定位到入参字段*/
++            await ValidateInputAsync(input, RulePhase.Update);
++
+             var entity = await repository.GetAsync(input.Id);
+             var prev = entity.MapTo<TEntity, TEntity>();
+ 
+diff --git a/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs b/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs
+index b66fe23..1ffa398 100644
+--- a/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs
++++ b/src/api/FastFrame.Application/Basis/Resource/ResourceService.cs
+@@ -5,6 +5,7 @@ using FastFrame.Infrastructure.Interface;
+ using FastFrame.Infrastructure.Resource;
+ using FastFrame.Repository;
+ using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.Configuration;
+ using System;
+ using System.IO;
+ using System.Linq;
+@@ -19,16 +20,19 @@ namespace FastFrame.Application.Basis
+         private readonly ICacheProvider cacheProvider;
+         private readonly IResourceProvider resourceProvider;
+         private readonly IApplicationSession sessionProvider;
++        private readonly bool tenantNamespaceEnabled;
+ 
+         public ResourceService(IRepository<Resource> resourceRepository,
+                                ICacheProvider cacheProvider,
+                                IResourceProvider resourceProvider,
+-                               IApplicationSession sessionProvider)
++                               IApplicationSession sessionProvider,
++                               IConfiguration configuration)
+         {
+             this.resourceRepository = resourceRepository;
+             this.cacheProvider = cacheProvider;
+             this.resourceProvider = resourceProvider;
+             this.sessionProvider = sessionProvider;
++            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
+         }
+ 
+ 
+@@ -37,8 +41,18 @@ namespace FastFrame.Application.Basis
+             if (string.IsNullOrWhiteSpace(md5))
+                 return null;
+ 
+-            return await resourceRepository
+-                        .Where(r => r.MD5 == md5)
++            IQueryable<Resource> query = resourceRepository.Where(r => r.MD5 == md5);
++
++            /*租户命名空间开启时，MD5去重限定在同租户内；关闭时保持原有跨租户复用行为*/
++            if (tenantNamespaceEnabled)
++            {
++                var tenantId = sessionProvider?.Tenant_Id;
++                query = tenantId.IsNullOrWhiteSpace()
++                            ? query.Where(r => r.Tenant_Id == null)
++                            : query.Where(r => r.Tenant_Id == tenantId);
++            }
++
++            return await query
+                         .Select(r => r.Path)
+                         .FirstOrDefaultAsync();
+         }
+@@ -56,6 +70,13 @@ namespace FastFrame.Application.Basis
+             if (info == null)
+                 return null;
+ 
++            /*跨租户访问拒绝(历史 null 行仍按可读处理)*/
++            var currTenantId = sessionProvider?.Tenant_Id;
++            if (!currTenantId.IsNullOrWhiteSpace() &&
++                !info.Tenant_Id.IsNullOrWhiteSpace() &&
++                !string.Equals(info.Tenant_Id, currTenantId, StringComparison.Ordinal))
++                return null;
++
+             await cacheProvider.SetAsync(resourceId, info, TimeSpan.FromDays(1));
+ 
+             var resourceReader = await resourceProvider.ReadAsync(info.Path);
+@@ -105,6 +126,7 @@ namespace FastFrame.Application.Basis
+                 MD5 = md5,
+                 UploadTime = DateTime.Now,
+                 Uploader_Id = curr?.Id,
++                Tenant_Id = sessionProvider.Tenant_Id,
+                 Id = null
+             });
+ 
+diff --git a/src/api/FastFrame.Application/Validation/IRuleEngine.cs b/src/api/FastFrame.Application/Validation/IRuleEngine.cs
+new file mode 100644
+index 0000000..61904a7
+--- /dev/null
++++ b/src/api/FastFrame.Application/Validation/IRuleEngine.cs
+@@ -0,0 +1,78 @@
++using System.Collections.Generic;
++
++namespace FastFrame.Application.Validation
++{
++    /// <summary>
++    /// 校验阶段
++    /// </summary>
++    public enum RulePhase
++    {
++        Create,
++        Update,
++        Delete,
++        Submit
++    }
++
++    /// <summary>
++    /// 单字段校验错误
++    /// </summary>
++    public class ValidationError
++    {
++        public ValidationError(string field, string message)
++        {
++            Field = field;
++            Message = message;
++        }
++
++        /// <summary>
++        /// 字段名
++        /// </summary>
++        public string Field { get; }
++
++        /// <summary>
++        /// 错误提示
++        /// </summary>
++        public string Message { get; }
++    }
++
++    /// <summary>
++    /// 校验失败异常(由ExceptionMiddleware转为400 + Errors)
++    /// </summary>
++    public class ValidationException : System.Exception
++    {
++        public ValidationException(IEnumerable<ValidationError> errors) : base(BuildMessage(errors))
++        {
++            Errors = new List<ValidationError>(errors);
++        }
++
++        /// <summary>
++        /// 字段级错误
++        /// </summary>
++        public IReadOnlyList<ValidationError> Errors { get; }
++
++        private static string BuildMessage(IEnumerable<ValidationError> errors)
++        {
++            var list = new List<string>();
++            foreach (var item in errors)
++                list.Add($"{item.Field}:{item.Message}");
++
++            return list.Count == 0 ? "数据校验未通过" : $"数据校验未通过({string.Join(";", list)})";
++        }
++    }
++
++    /// <summary>
++    /// 规则执行引擎
++    /// </summary>
++    public interface IRuleEngine
++    {
++        /// <summary>
++        /// 模块是否开启服务端校验
++        /// </summary>
++        bool IsEnabled(string module);
++
++        /// <summary>
++        /// 校验入参，失败抛ValidationException
++        /// </summary>
++        System.Threading.Tasks.Task ValidateAsync(string module, object values, RulePhase phase);
++    }
++}
+diff --git a/src/api/FastFrame.Application/Validation/IRuleHandler.cs b/src/api/FastFrame.Application/Validation/IRuleHandler.cs
+new file mode 100644
+index 0000000..35fc2d0
+--- /dev/null
++++ b/src/api/FastFrame.Application/Validation/IRuleHandler.cs
+@@ -0,0 +1,47 @@
++using FastFrame.Infrastructure.Module;
++using System.Collections.Generic;
++
++namespace FastFrame.Application.Validation
++{
++    /// <summary>
++    /// 规则上下文
++    /// </summary>
++    public class RuleContext
++    {
++        public string Module { get; set; }
++
++        public ModuleFieldStrut Field { get; set; }
++
++        public ModuleFieldRule Rule { get; set; }
++
++        public object Value { get; set; }
++    }
++
++    /// <summary>
++    /// 业务自定义规则扩展点
++    /// </summary>
++    public interface IRuleHandler
++    {
++        /// <summary>
++        /// 规则名(不区分大小写)
++        /// </summary>
++        string RuleName { get; }
++
++        /// <summary>
++        /// 执行校验，通过返回null
++        /// </summary>
++        ValidationError Validate(RuleContext context);
++    }
++
++    /// <summary>
++    /// 内置规则处理器(Required/StringLength/Range)
++    /// </summary>
++    public class BuiltInRuleHandlers
++    {
++        /// <summary>
++        /// 默认启用的规则集合
++        /// </summary>
++        public static readonly IReadOnlyCollection<string> DefaultRuleNames =
++            new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "required", "stringlength", "range" };
++    }
++}
+diff --git a/src/api/FastFrame.Application/Validation/RuleEngine.cs b/src/api/FastFrame.Application/Validation/RuleEngine.cs
+new file mode 100644
+index 0000000..09fc0d7
+--- /dev/null
++++ b/src/api/FastFrame.Application/Validation/RuleEngine.cs
+@@ -0,0 +1,173 @@
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Module;
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Reflection;
++using System.Threading.Tasks;
++
++namespace FastFrame.Application.Validation
++{
++    /// <summary>
++    /// 服务端规则引擎：合并特性规则与FieldRuleMeta规则，默认只执行Required/StringLength/Range
++    /// </summary>
++    public class RuleEngine(IServiceProvider loader) : IRuleEngine
++    {
++        private static readonly BindingFlags propertyFlags =
++            BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase;
++
++        public bool IsEnabled(string module)
++        {
++            if (string.IsNullOrWhiteSpace(module))
++                return false;
++
++            var configuration = loader.GetService<IConfiguration>();
++            if (configuration == null)
++                return false;
++
++            /*白名单默认为空=全关*/
++            return configuration
++                .GetSection("Feature:ServerValidation:Modules")
++                .GetChildren()
++                .Select(v => v.Value)
++                .Any(v => string.Equals(v, module, StringComparison.OrdinalIgnoreCase));
++        }
++
++        public async Task ValidateAsync(string module, object values, RulePhase phase)
++        {
++            await Task.CompletedTask;
++
++            if (values == null || !IsEnabled(module))
++                return;
++
++            var moduleExportProvider = loader.GetService<IModuleExportProvider>();
++            var moduleStruct = moduleExportProvider?.GetModuleStruts(module);
++            if (moduleStruct?.FieldInfoStruts == null)
++                return;
++
++            var customHandlers = loader.GetServices<IRuleHandler>()
++                ?.ToDictionary(v => v.RuleName, StringComparer.OrdinalIgnoreCase)
++                ?? new Dictionary<string, IRuleHandler>();
++
++            var errors = new List<ValidationError>();
++
++            foreach (var field in moduleStruct.FieldInfoStruts)
++            {
++                var rules = field.Rules?.ToList();
++                if (rules == null || rules.Count == 0)
++                    continue;
++
++                var property = values.GetType().GetProperty(field.Name, propertyFlags);
++                if (property == null)
++                    continue;
++
++                var value = property.GetValue(values);
++
++                foreach (var rule in rules)
++                {
++                    if (string.IsNullOrWhiteSpace(rule.RuleName))
++                        continue;
++
++                    ValidationError error;
++                    if (BuiltInRuleHandlers.DefaultRuleNames.Contains(rule.RuleName))
++                    {
++                        error = ValidateBuiltIn(field, rule, value);
++
++                        /*覆盖层可自定义提示，未配置时保留内置文案*/
++                        if (error != null && !string.IsNullOrWhiteSpace(rule.Message))
++                            error = new ValidationError(error.Field, rule.Message);
++                    }
++                    else if (customHandlers.TryGetValue(rule.RuleName, out var handler))
++                        error = handler.Validate(new RuleContext
++                        {
++                            Module = module,
++                            Field = field,
++                            Rule = rule,
++                            Value = value
++                        });
++                    else
++                        continue;
++
++                    if (error != null)
++                        errors.Add(error);
++                }
++            }
++
++            if (errors.Count > 0)
++                throw new ValidationException(errors);
++        }
++
++        private static ValidationError ValidateBuiltIn(ModuleFieldStrut field, ModuleFieldRule rule, object value)
++        {
++            var display = field.Description.IsNullOrWhiteSpace() ? field.Name : field.Description;
++            var pars = rule.RulePars ?? Array.Empty<string>();
++
++            switch (rule.RuleName.ToLowerInvariant())
++            {
++                case "required":
++                    if (IsEmpty(value))
++                        return new ValidationError(field.Name, $"{display}不能为空");
++                    break;
++
++                case "stringlength":
++                    if (value is not string str || string.IsNullOrEmpty(str))
++                        break;
++
++                    var min = ParseInt(pars, 0);
++                    var max = ParseInt(pars, 1);
++
++                    if (max > 0 && str.Length > max)
++                        return new ValidationError(field.Name, $"{display}长度不能超过{max}");
++
++                    if (min > 0 && str.Length < min)
++                        return new ValidationError(field.Name, $"{display}长度不能少于{min}");
++                    break;
++
++                case "range":
++                    if (IsEmpty(value))
++                        break;
++
++                    var minText = pars.ElementAtOrDefault(0);
++                    var maxText = pars.ElementAtOrDefault(1);
++
++                    decimal decimalValue;
++                    try
++                    {
++                        decimalValue = Convert.ToDecimal(value);
++                    }
++                    catch
++                    {
++                        return new ValidationError(field.Name, $"{display}不是有效的数值");
++                    }
++
++                    if (decimal.TryParse(minText, out var minValue) && decimalValue < minValue)
++                        return new ValidationError(field.Name, $"{display}不能小于{minValue}");
++
++                    if (decimal.TryParse(maxText, out var maxValue) && decimalValue > maxValue)
++                        return new ValidationError(field.Name, $"{display}不能大于{maxValue}");
++                    break;
++            }
++
++            return null;
++        }
++
++        private static bool IsEmpty(object value)
++        {
++            if (value == null)
++                return true;
++
++            if (value is string str)
++                return string.IsNullOrWhiteSpace(str);
++
++            return false;
++        }
++
++        private static int ParseInt(string[] pars, int index)
++        {
++            var text = pars.ElementAtOrDefault(index);
++            return int.TryParse(text, out var value) ? value : 0;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Database/Mapping/Basis/AuditLog/AuditLogMapping.cs b/src/api/FastFrame.Database/Mapping/Basis/AuditLog/AuditLogMapping.cs
+new file mode 100644
+index 0000000..3bd7e0a
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Basis/AuditLog/AuditLogMapping.cs
+@@ -0,0 +1,25 @@
++using FastFrame.Entity.Basis;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace FastFrame.Database.Mapping.Basis
++{
++    /// <summary>
++    /// 业务数据变更审计映射(手写，非生成)
++    /// </summary>
++    public class AuditLogMapping : BaseEntityMapping<AuditLog>
++    {
++        public override void ModelEntityCreating(EntityTypeBuilder<AuditLog> entityTypeBuilder)
++        {
++            base.ModelEntityCreating(entityTypeBuilder);
++
++            entityTypeBuilder
++                .HasIndex(v => new { v.ModuleName, v.Bill_Id })
++                .HasDatabaseName("Index_AuditLog_ModuleName_Bill_Id");
++
++            entityTypeBuilder
++                .HasIndex(v => v.OperateTime)
++                .HasDatabaseName("Index_AuditLog_OperateTime");
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Database/Mapping/Basis/Resource/ResourceMapping.cs b/src/api/FastFrame.Database/Mapping/Basis/Resource/ResourceMapping.cs
+new file mode 100644
+index 0000000..fd44845
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Basis/Resource/ResourceMapping.cs
+@@ -0,0 +1,32 @@
++using FastFrame.Entity.Basis;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++using System.Linq;
++
++namespace FastFrame.Database.Mapping.Basis
++{
++	/// <summary>
++	/// 资源(非生成部分)：租户列显式映射
++	/// </summary>
++	/// <remarks>
++	/// 生成器只覆盖 .template.cs，本文件不会被重跑覆盖。
++	/// 不改 BaseEntityMapping 的全局租户列块，租户列只在具体映射内显式配置。
++	/// </remarks>
++	public partial class ResourceMapping
++	{
++		public override void ModelEntityCreating(EntityTypeBuilder<Resource> entityTypeBuilder)
++		{
++			base.ModelEntityCreating(entityTypeBuilder);
++
++			entityTypeBuilder
++				.Property(v => v.Tenant_Id)
++				.HasColumnName(nameof(Resource.Tenant_Id))
++				.HasMaxLength(25)
++				.IsUnicode();
++
++			/*基础映射对以Id结尾的属性已自动建索引，这里保证列存在索引且名称固定*/
++			if (!entityTypeBuilder.Metadata.GetIndexes().Any(v => v.Properties.Any(p => p.Name == nameof(Resource.Tenant_Id))))
++				entityTypeBuilder.HasIndex(v => v.Tenant_Id).HasDatabaseName($"Index_{nameof(Resource)}_Tenant_Id");
++		}
++	}
++}
+diff --git a/src/api/FastFrame.Database/Mapping/Metadata/FieldMetaMapping.cs b/src/api/FastFrame.Database/Mapping/Metadata/FieldMetaMapping.cs
+new file mode 100644
+index 0000000..0f51b0f
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Metadata/FieldMetaMapping.cs
+@@ -0,0 +1,21 @@
++using FastFrame.Entity.Metadata;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace FastFrame.Database.Mapping.Metadata
++{
++    /// <summary>
++    /// 字段元数据映射(手写，非生成)
++    /// </summary>
++    public class FieldMetaMapping : BaseEntityMapping<FieldMeta>
++    {
++        public override void ModelEntityCreating(EntityTypeBuilder<FieldMeta> entityTypeBuilder)
++        {
++            base.ModelEntityCreating(entityTypeBuilder);
++
++            entityTypeBuilder
++                .HasIndex(v => new { v.ModuleName, v.FieldName, v.Tenant_Id })
++                .HasDatabaseName("Index_FieldMeta_ModuleName_FieldName_Tenant");
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Database/Mapping/Metadata/FieldRuleMetaMapping.cs b/src/api/FastFrame.Database/Mapping/Metadata/FieldRuleMetaMapping.cs
+new file mode 100644
+index 0000000..e5abcd3
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Metadata/FieldRuleMetaMapping.cs
+@@ -0,0 +1,21 @@
++using FastFrame.Entity.Metadata;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace FastFrame.Database.Mapping.Metadata
++{
++    /// <summary>
++    /// 字段规则元数据映射(手写，非生成)
++    /// </summary>
++    public class FieldRuleMetaMapping : BaseEntityMapping<FieldRuleMeta>
++    {
++        public override void ModelEntityCreating(EntityTypeBuilder<FieldRuleMeta> entityTypeBuilder)
++        {
++            base.ModelEntityCreating(entityTypeBuilder);
++
++            entityTypeBuilder
++                .HasIndex(v => new { v.ModuleName, v.FieldName, v.Tenant_Id })
++                .HasDatabaseName("Index_FieldRuleMeta_ModuleName_FieldName_Tenant");
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Database/Mapping/Metadata/ModuleMetaMapping.cs b/src/api/FastFrame.Database/Mapping/Metadata/ModuleMetaMapping.cs
+new file mode 100644
+index 0000000..767ef56
+--- /dev/null
++++ b/src/api/FastFrame.Database/Mapping/Metadata/ModuleMetaMapping.cs
+@@ -0,0 +1,21 @@
++using FastFrame.Entity.Metadata;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace FastFrame.Database.Mapping.Metadata
++{
++    /// <summary>
++    /// 模块元数据映射(手写，非生成)
++    /// </summary>
++    public class ModuleMetaMapping : BaseEntityMapping<ModuleMeta>
++    {
++        public override void ModelEntityCreating(EntityTypeBuilder<ModuleMeta> entityTypeBuilder)
++        {
++            base.ModelEntityCreating(entityTypeBuilder);
++
++            entityTypeBuilder
++                .HasIndex(v => new { v.ModuleName, v.Tenant_Id })
++                .HasDatabaseName("Index_ModuleMeta_ModuleName_Tenant");
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Entity/Basis/AuditLog.cs b/src/api/FastFrame.Entity/Basis/AuditLog.cs
+new file mode 100644
+index 0000000..a694054
+--- /dev/null
++++ b/src/api/FastFrame.Entity/Basis/AuditLog.cs
+@@ -0,0 +1,84 @@
++using System;
++using System.ComponentModel.DataAnnotations;
++
++namespace FastFrame.Entity.Basis
++{
++    /// <summary>
++    /// 业务数据变更审计
++    /// </summary>
++    public class AuditLog : IEntity, INotGenerateKey
++    {
++        public string Id { get; set; }
++
++        /// <summary>
++        /// 模块名
++        /// </summary>
++        [StringLength(100)]
++        public string ModuleName { get; set; }
++
++        /// <summary>
++        /// 单据ID
++        /// </summary>
++        [StringLength(25)]
++        public string Bill_Id { get; set; }
++
++        /// <summary>
++        /// 动作(Add/Update/Delete)
++        /// </summary>
++        [StringLength(20)]
++        public string Action { get; set; }
++
++        /// <summary>
++        /// 字段名
++        /// </summary>
++        [StringLength(100)]
++        public string FieldName { get; set; }
++
++        /// <summary>
++        /// 前值
++        /// </summary>
++        [StringLength(4000)]
++        public string BeforeValue { get; set; }
++
++        /// <summary>
++        /// 后值
++        /// </summary>
++        [StringLength(4000)]
++        public string AfterValue { get; set; }
++
++        /// <summary>
++        /// 操作人
++        /// </summary>
++        [StringLength(25)]
++        public string Operator_Id { get; set; }
++
++        /// <summary>
++        /// 操作时间
++        /// </summary>
++        public DateTime OperateTime { get; set; }
++
++        /// <summary>
++        /// IP地址
++        /// </summary>
++        [StringLength(50)]
++        public string IPAddress { get; set; }
++
++        /// <summary>
++        /// 追踪ID
++        /// </summary>
++        [StringLength(50)]
++        public string TraceId { get; set; }
++
++        /// <summary>
++        /// 批次ID(同一请求/批量共享)
++        /// </summary>
++        [StringLength(25)]
++        public string Batch_Id { get; set; }
++
++        /// <summary>
++        /// 租户ID
++        /// </summary>
++        [StringLength(25)]
++        public string Tenant_Id { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.Entity/Basis/Resource.cs b/src/api/FastFrame.Entity/Basis/Resource.cs
+index 00971a1..a79d7dc 100644
+--- a/src/api/FastFrame.Entity/Basis/Resource.cs
++++ b/src/api/FastFrame.Entity/Basis/Resource.cs
+@@ -48,6 +48,12 @@ namespace FastFrame.Entity.Basis
+         /// </summary>
+         public DateTime UploadTime { get; set; }
+ 
++        /// <summary>
++        /// 租户ID(根租户为null)
++        /// </summary>
++        [Exclude]
++        public string Tenant_Id { get; set; }
++
+         public string Id { get; set; }
+ 
+ 
+diff --git a/src/api/FastFrame.Entity/Metadata/FieldMeta.cs b/src/api/FastFrame.Entity/Metadata/FieldMeta.cs
+new file mode 100644
+index 0000000..84dc0a9
+--- /dev/null
++++ b/src/api/FastFrame.Entity/Metadata/FieldMeta.cs
+@@ -0,0 +1,82 @@
++using System.ComponentModel.DataAnnotations;
++
++namespace FastFrame.Entity.Metadata
++{
++    /// <summary>
++    /// 字段元数据(覆盖层，只覆盖已有字段的展示属性)
++    /// </summary>
++    public class FieldMeta : BaseEntity
++    {
++        /// <summary>
++        /// 模块名
++        /// </summary>
++        [Required]
++        [StringLength(100)]
++        public string ModuleName { get; set; }
++
++        /// <summary>
++        /// 字段名
++        /// </summary>
++        [Required]
++        [StringLength(100)]
++        public string FieldName { get; set; }
++
++        /// <summary>
++        /// 数据类型
++        /// </summary>
++        [StringLength(50)]
++        public string DataType { get; set; }
++
++        /// <summary>
++        /// 控件标识
++        /// </summary>
++        [StringLength(100)]
++        public string Widget { get; set; }
++
++        /// <summary>
++        /// 控件参数(JSON)
++        /// </summary>
++        [StringLength(4000)]
++        public string PropsJson { get; set; }
++
++        /// <summary>
++        /// 隐藏标记
++        /// </summary>
++        [StringLength(20)]
++        public string Hide { get; set; }
++
++        /// <summary>
++        /// 只读标记
++        /// </summary>
++        [StringLength(20)]
++        public string Readonly { get; set; }
++
++        /// <summary>
++        /// 是否必填
++        /// </summary>
++        public bool? IsRequired { get; set; }
++
++        /// <summary>
++        /// 排序值
++        /// </summary>
++        public int? OrderVal { get; set; }
++
++        /// <summary>
++        /// 字段说明
++        /// </summary>
++        [StringLength(500)]
++        public string Description { get; set; }
++
++        /// <summary>
++        /// 权限标识
++        /// </summary>
++        [StringLength(100)]
++        public string Permission { get; set; }
++
++        /// <summary>
++        /// 扩展信息(JSON)
++        /// </summary>
++        [StringLength(4000)]
++        public string ExtJson { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.Entity/Metadata/FieldRuleMeta.cs b/src/api/FastFrame.Entity/Metadata/FieldRuleMeta.cs
+new file mode 100644
+index 0000000..10d4777
+--- /dev/null
++++ b/src/api/FastFrame.Entity/Metadata/FieldRuleMeta.cs
+@@ -0,0 +1,48 @@
++using System.ComponentModel.DataAnnotations;
++
++namespace FastFrame.Entity.Metadata
++{
++    /// <summary>
++    /// 字段校验规则元数据(覆盖层)
++    /// </summary>
++    public class FieldRuleMeta : BaseEntity
++    {
++        /// <summary>
++        /// 字段元数据ID
++        /// </summary>
++        public string FieldMeta_Id { get; set; }
++
++        /// <summary>
++        /// 模块名
++        /// </summary>
++        [Required]
++        [StringLength(100)]
++        public string ModuleName { get; set; }
++
++        /// <summary>
++        /// 字段名
++        /// </summary>
++        [Required]
++        [StringLength(100)]
++        public string FieldName { get; set; }
++
++        /// <summary>
++        /// 规则名
++        /// </summary>
++        [Required]
++        [StringLength(50)]
++        public string RuleName { get; set; }
++
++        /// <summary>
++        /// 规则参数(JSON)
++        /// </summary>
++        [StringLength(500)]
++        public string RuleParsJson { get; set; }
++
++        /// <summary>
++        /// 错误提示
++        /// </summary>
++        [StringLength(500)]
++        public string Message { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.Entity/Metadata/ModuleMeta.cs b/src/api/FastFrame.Entity/Metadata/ModuleMeta.cs
+new file mode 100644
+index 0000000..62cd103
+--- /dev/null
++++ b/src/api/FastFrame.Entity/Metadata/ModuleMeta.cs
+@@ -0,0 +1,45 @@
++using System;
++using System.ComponentModel.DataAnnotations;
++
++namespace FastFrame.Entity.Metadata
++{
++    /// <summary>
++    /// 模块元数据(覆盖层)
++    /// </summary>
++    public class ModuleMeta : BaseEntity
++    {
++        /// <summary>
++        /// 模块名
++        /// </summary>
++        [Required]
++        [StringLength(100)]
++        public string ModuleName { get; set; }
++
++        /// <summary>
++        /// 说明
++        /// </summary>
++        [StringLength(500)]
++        public string Description { get; set; }
++
++        /// <summary>
++        /// 树结构
++        /// </summary>
++        public bool? IsTree { get; set; }
++
++        /// <summary>
++        /// 是否启用
++        /// </summary>
++        public bool? Enabled { get; set; }
++
++        /// <summary>
++        /// 是否允许导入
++        /// </summary>
++        public bool? AllowImport { get; set; }
++
++        /// <summary>
++        /// 版本
++        /// </summary>
++        [StringLength(50)]
++        public string Version { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Audit/AuditOptions.cs b/src/api/FastFrame.Infrastructure/Audit/AuditOptions.cs
+new file mode 100644
+index 0000000..fd45307
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Audit/AuditOptions.cs
+@@ -0,0 +1,68 @@
++using System;
++using System.Collections.Generic;
++
++namespace FastFrame.Infrastructure.Audit
++{
++    /// <summary>
++    /// 审计配置约定
++    /// </summary>
++    public static class AuditOptions
++    {
++        /// <summary>
++        /// 敏感字段黑名单(包含即脱敏)
++        /// </summary>
++        private static readonly string[] sensitiveKeywords =
++        [
++            "password",
++            "encryptionkey",
++            "secret",
++            "token",
++            "privatekey"
++        ];
++
++        /// <summary>
++        /// 是否敏感字段
++        /// </summary>
++        public static bool IsSensitive(string fieldName)
++        {
++            if (string.IsNullOrWhiteSpace(fieldName))
++                return false;
++
++            foreach (var keyword in sensitiveKeywords)
++                if (fieldName.Contains(keyword, StringComparison.OrdinalIgnoreCase))
++                    return true;
++
++            return false;
++        }
++
++        /// <summary>
++        /// 敏感值脱敏
++        /// </summary>
++        public static string MaskIfSensitive(string fieldName, string value)
++        {
++            return IsSensitive(fieldName) ? "***" : value;
++        }
++
++        /// <summary>
++        /// 值转字符串(限制长度)
++        /// </summary>
++        public static string ToText(object value, int maxLength = 4000)
++        {
++            if (value == null)
++                return null;
++
++            var text = value switch
++            {
++                DateTime dateTime => dateTime.ToString("yyyy-MM-dd HH:mm:ss"),
++                DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("yyyy-MM-dd HH:mm:ss"),
++                bool boolean => boolean ? "true" : "false",
++                _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)
++            };
++
++            if (text != null && text.Length > maxLength)
++                text = text[..maxLength];
++
++            return text;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Audit/IAuditWriter.cs b/src/api/FastFrame.Infrastructure/Audit/IAuditWriter.cs
+new file mode 100644
+index 0000000..bfca5a6
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Audit/IAuditWriter.cs
+@@ -0,0 +1,50 @@
++using System;
++using System.Collections.Generic;
++using System.Threading.Tasks;
++
++namespace FastFrame.Infrastructure.Audit
++{
++    /// <summary>
++    /// 审计记录(字段级)
++    /// </summary>
++    public class AuditRecord
++    {
++        public string ModuleName { get; set; }
++
++        public string BillId { get; set; }
++
++        /// <summary>
++        /// Add/Update/Delete
++        /// </summary>
++        public string Action { get; set; }
++
++        public string FieldName { get; set; }
++
++        public string BeforeValue { get; set; }
++
++        public string AfterValue { get; set; }
++
++        public string OperatorId { get; set; }
++
++        public DateTime OperateTime { get; set; }
++
++        public string IPAddress { get; set; }
++
++        public string TraceId { get; set; }
++
++        public string BatchId { get; set; }
++
++        public string TenantId { get; set; }
++    }
++
++    /// <summary>
++    /// 审计写入器
++    /// </summary>
++    public interface IAuditWriter
++    {
++        /// <summary>
++        /// 写入审计记录(提交后调用)
++        /// </summary>
++        Task WriteAsync(IReadOnlyCollection<AuditRecord> records);
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs b/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs
+index 91eda77..eeefe8f 100644
+--- a/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs
++++ b/src/api/FastFrame.Infrastructure/Cache/CacheProvider.cs
+@@ -1,6 +1,8 @@
+ ﻿using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.Cache;
++using FastFrame.Infrastructure.Identity;
+ using FastFrame.Infrastructure.Lock;
++using Microsoft.Extensions.Configuration;
+ using System;
+ using System.Threading.Tasks;
+ 
+@@ -12,13 +14,19 @@ namespace FastFrame.Infrastructure.Cache
+         private readonly StackExchange.Redis.ConnectionMultiplexer redisClient;
+         private readonly int defaultDatabase;
+         private readonly string prefix;
++        private readonly ITenantContext tenantContext;
++        private readonly bool tenantNamespaceEnabled;
+ 
+-        public CacheProvider(StackExchange.Redis.ConnectionMultiplexer redisClient)
++        public CacheProvider(StackExchange.Redis.ConnectionMultiplexer redisClient,
++                             ITenantContext tenantContext,
++                             IConfiguration configuration)
+         {
+             this.redisClient = redisClient;
+             var configurationOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisClient.Configuration);
+             defaultDatabase = configurationOptions.DefaultDatabase ?? -1;
+             prefix = configurationOptions.ChannelPrefix;
++            this.tenantContext = tenantContext;
++            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
+         }
+ 
+ 
+@@ -40,7 +48,14 @@ namespace FastFrame.Infrastructure.Cache
+ 
+         private string ConvertKey(string key)
+         {
+-            return ConvertKey(key, prefix);
++            var converted = ConvertKey(key, prefix);
++
++            /*租户命名空间隔离：关闭时保持原有行为*/
++            if (!tenantNamespaceEnabled)
++                return converted;
++
++            var tenantId = tenantContext?.TenantId;
++            return $"{(tenantId.IsNullOrWhiteSpace() ? "global" : tenantId)}:{converted}";
+         }
+ 
+ 
+diff --git a/src/api/FastFrame.Infrastructure/Identity/ITenantContext.cs b/src/api/FastFrame.Infrastructure/Identity/ITenantContext.cs
+new file mode 100644
+index 0000000..04403fa
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Identity/ITenantContext.cs
+@@ -0,0 +1,58 @@
++using System;
++
++namespace FastFrame.Infrastructure.Identity
++{
++    /// <summary>
++    /// 租户上下文
++    /// </summary>
++    public interface ITenantContext
++    {
++        /// <summary>
++        /// 当前租户ID(根租户为null)
++        /// </summary>
++        string TenantId { get; }
++
++        /// <summary>
++        /// 设置当前租户ID
++        /// </summary>
++        /// <param name="tenantId"></param>
++        void Set(string tenantId);
++
++        /// <summary>
++        /// 压入租户ID，返回的对象释放时恢复上一个值(供非HTTP场景使用)
++        /// </summary>
++        /// <param name="tenantId"></param>
++        /// <returns></returns>
++        IDisposable Push(string tenantId);
++    }
++
++    /// <summary>
++    /// 基于AsyncLocal的租户上下文
++    /// </summary>
++    public class TenantContext : ITenantContext
++    {
++        private static readonly AsyncLocal<string> current = new();
++
++        public string TenantId => current.Value;
++
++        public void Set(string tenantId)
++        {
++            current.Value = tenantId;
++        }
++
++        public IDisposable Push(string tenantId)
++        {
++            var previous = current.Value;
++            current.Value = tenantId;
++            return new RestoreScope(previous);
++        }
++
++        private sealed class RestoreScope(string previous) : IDisposable
++        {
++            public void Dispose()
++            {
++                current.Value = previous;
++            }
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+new file mode 100644
+index 0000000..e505ad8
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+@@ -0,0 +1,40 @@
++namespace FastFrame.Infrastructure.Module
++{
++    /// <summary>
++    /// ETag / If-None-Match 匹配(纯函数，便于单测)
++    /// </summary>
++    public static class ETagMatcher
++    {
++        /// <summary>
++        /// 判断If-None-Match头是否与当前版本匹配
++        /// 支持：逗号分隔的多值、W/弱标签、*、大小写不敏感、带/不带双引号
++        /// </summary>
++        /// <param name="ifNoneMatchValue">单个If-None-Match头值</param>
++        /// <param name="version">当前版本</param>
++        /// <returns></returns>
++        public static bool Matches(string ifNoneMatchValue, string version)
++        {
++            if (string.IsNullOrWhiteSpace(ifNoneMatchValue) || string.IsNullOrWhiteSpace(version))
++                return false;
++
++            foreach (var item in ifNoneMatchValue.Split(','))
++            {
++                var tag = item.Trim();
++                if (tag.Length == 0)
++                    continue;
++
++                if (tag == "*")
++                    return true;
++
++                if (tag.StartsWith("W/", System.StringComparison.OrdinalIgnoreCase))
++                    tag = tag[2..].Trim();
++
++                tag = tag.Trim('"');
++                if (tag.Equals(version, System.StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
+new file mode 100644
+index 0000000..663d488
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
+@@ -0,0 +1,68 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Security.Cryptography;
++using System.Text;
++
++namespace FastFrame.Infrastructure.Module
++{
++    /// <summary>
++    /// 元数据版本计算(纯函数，无IO/DI)
++    /// </summary>
++    public static class MetadataVersion
++    {
++        /// <summary>
++        /// 版本号长度
++        /// </summary>
++        private const int VersionLength = 16;
++
++        /// <summary>
++        /// 计算模块元数据版本：对"模块名 + 字段稳定序列化"做SHA256取前16位
++        /// </summary>
++        /// <param name="name">模块名</param>
++        /// <param name="fields">字段列表</param>
++        /// <returns></returns>
++        public static string Compute(string name, IEnumerable<ModuleFieldStrut> fields)
++        {
++            var builder = new StringBuilder();
++            builder.Append(name ?? string.Empty).Append('\n');
++
++            foreach (var field in (fields ?? Enumerable.Empty<ModuleFieldStrut>())
++                                    .Where(v => v != null)
++                                    .OrderBy(v => v.Name, StringComparer.Ordinal))
++            {
++                builder
++                    .Append(field.Name).Append('\u001f')
++                    .Append(field.Type).Append('\u001f')
++                    .Append(field.DataType).Append('\u001f')
++                    .Append(field.Description).Append('\u001f')
++                    .Append(field.Hide).Append('\u001f')
++                    .Append(field.Readonly).Append('\u001f')
++                    .Append(field.Widget).Append('\u001f')
++                    .Append(field.OrderVal).Append('\u001f')
++                    .Append(field.Permission).Append('\u001f')
++                    .Append(field.Relate).Append('\u001f')
++                    .Append(field.RelateKeyFieldName).Append('\u001f')
++                    .Append(field.RelateIsTree).Append('\u001f')
++                    .Append(field.IsRequired).Append('\u001f')
++                    .Append(field.Length).Append('\u001f')
++                    .Append(field.IsLink).Append('\u001f')
++                    .Append(field.EnumItemInfo).Append('\u001f')
++                    .Append(string.Join(",", field.GroupNames ?? Array.Empty<string>())).Append('\u001f')
++                    .Append(string.Join(",", (field.EnumValues ?? Enumerable.Empty<KeyValuePair<string, string>>())
++                                              .Select(v => $"{v.Key}={v.Value}")))
++                    .Append('\u001f')
++                    /*规则必须参与版本计算，否则只改规则时ETag不变*/
++                    .Append(string.Join(",", (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
++                                              .Where(v => v != null)
++                                              .OrderBy(v => v.RuleName, StringComparer.Ordinal)
++                                              .ThenBy(v => string.Join("|", v.RulePars ?? Array.Empty<string>()), StringComparer.Ordinal)
++                                              .Select(v => $"{v.RuleName}={string.Join("|", v.RulePars ?? Array.Empty<string>())}@{v.Message}")))
++                    .Append('\n');
++            }
++
++            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
++            return Convert.ToHexString(hash)[..VersionLength].ToLowerInvariant();
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+index 1f4a63a..5ff5f4d 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+@@ -14,5 +14,10 @@
+         public string RuleName { get; }
+ 
+         public string[] RulePars { get; }
++
++        /// <summary>
++        /// 自定义错误信息(为空时使用内置提示)
++        /// </summary>
++        public string Message { get; set; }
+     } 
+ }
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
+index 1e36f34..1457f73 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
+@@ -80,7 +80,37 @@ namespace FastFrame.Infrastructure.Module
+         /// <summary>
+         /// 是否主要字段
+         /// </summary>
+-        public bool IsLink { get; set; } 
++        public bool IsLink { get; set; }
++
++        /// <summary>
++        /// 数据类型(与Type等价的显式声明，供控件注册表使用)
++        /// </summary>
++        public string DataType { get; set; }
++
++        /// <summary>
++        /// 控件标识
++        /// </summary>
++        public string Widget { get; set; }
++
++        /// <summary>
++        /// 控件参数
++        /// </summary>
++        public Dictionary<string, object> Props { get; set; }
++
++        /// <summary>
++        /// 排序值
++        /// </summary>
++        public int? OrderVal { get; set; }
++
++        /// <summary>
++        /// 权限标识
++        /// </summary>
++        public string Permission { get; set; }
++
++        /// <summary>
++        /// 扩展信息
++        /// </summary>
++        public Dictionary<string, object> Ext { get; set; }
+     }
+ 
+ 
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs b/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs
+index 52b731b..6c09dac 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleStruct.cs
+@@ -50,5 +50,25 @@ namespace FastFrame.Infrastructure.Module
+         /// </summary>
+         public bool HaveCheck { get; set; }
+         public bool HaveNumber { get; set; }
++
++        /// <summary>
++        /// 元数据版本(内容哈希，前16位)
++        /// </summary>
++        public string Version { get; set; }
++
++        /// <summary>
++        /// 结构修订号
++        /// </summary>
++        public int? SchemaRevision { get; set; }
++
++        /// <summary>
++        /// 租户ID(根租户为null)
++        /// </summary>
++        public string Tenant_Id { get; set; }
++
++        /// <summary>
++        /// 是否允许Excel导入
++        /// </summary>
++        public bool AllowImport { get; set; }
+     }
+ }
+diff --git a/src/api/FastFrame.Metadata/DbMetadataProvider.cs b/src/api/FastFrame.Metadata/DbMetadataProvider.cs
+new file mode 100644
+index 0000000..8239039
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/DbMetadataProvider.cs
+@@ -0,0 +1,90 @@
++using FastFrame.Database;
++using FastFrame.Entity.Metadata;
++using Microsoft.EntityFrameworkCore;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 数据库元数据覆盖层：全局(Tenant_Id=null) → 租户，只覆盖非空字段
++    /// </summary>
++    public class DbMetadataProvider(DataBase context) : IMetadataOverlayProvider
++    {
++        public MetadataOverlay GetOverlay(string moduleName, string tenantId)
++        {
++            if (string.IsNullOrWhiteSpace(moduleName))
++                return null;
++
++            tenantId = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
++
++            var moduleMetas = context.Set<ModuleMeta>()
++                .AsNoTracking()
++                .Where(v => v.ModuleName == moduleName && (v.Tenant_Id == null || v.Tenant_Id == tenantId))
++                .OrderBy(v => v.Tenant_Id == null ? 0 : 1)
++                .ToList();
++
++            var fieldMetas = context.Set<FieldMeta>()
++                .AsNoTracking()
++                .Where(v => v.ModuleName == moduleName && (v.Tenant_Id == null || v.Tenant_Id == tenantId))
++                .OrderBy(v => v.Tenant_Id == null ? 0 : 1)
++                .ToList();
++
++            var ruleMetas = context.Set<FieldRuleMeta>()
++                .AsNoTracking()
++                .Where(v => v.ModuleName == moduleName && (v.Tenant_Id == null || v.Tenant_Id == tenantId))
++                .OrderBy(v => v.Tenant_Id == null ? 0 : 1)
++                .ToList();
++
++            if (moduleMetas.Count == 0 && fieldMetas.Count == 0 && ruleMetas.Count == 0)
++                return null;
++
++            var overlay = new MetadataOverlay();
++
++            foreach (var item in moduleMetas)
++            {
++                overlay.Description = item.Description ?? overlay.Description;
++                overlay.IsTree = item.IsTree ?? overlay.IsTree;
++                overlay.AllowImport = item.AllowImport ?? overlay.AllowImport;
++            }
++
++            /*同一字段可能有全局与租户两条，按全局→租户顺序合并，后者覆盖前者*/
++            var fieldDic = new Dictionary<string, FieldOverlay>(StringComparer.OrdinalIgnoreCase);
++            foreach (var item in fieldMetas)
++            {
++                if (!fieldDic.TryGetValue(item.FieldName, out var field))
++                {
++                    field = new FieldOverlay { FieldName = item.FieldName };
++                    fieldDic[item.FieldName] = field;
++                }
++
++                field.DataType = item.DataType ?? field.DataType;
++                field.Widget = item.Widget ?? field.Widget;
++                field.PropsJson = item.PropsJson ?? field.PropsJson;
++                field.Hide = item.Hide ?? field.Hide;
++                field.Readonly = item.Readonly ?? field.Readonly;
++                field.IsRequired = item.IsRequired ?? field.IsRequired;
++                field.OrderVal = item.OrderVal ?? field.OrderVal;
++                field.Description = item.Description ?? field.Description;
++                field.Permission = item.Permission ?? field.Permission;
++                field.ExtJson = item.ExtJson ?? field.ExtJson;
++            }
++
++            overlay.Fields.AddRange(fieldDic.Values);
++
++            foreach (var item in ruleMetas)
++            {
++                overlay.Rules.Add(new FieldRuleOverlay
++                {
++                    FieldName = item.FieldName,
++                    RuleName = item.RuleName,
++                    RuleParsJson = item.RuleParsJson,
++                    Message = item.Message
++                });
++            }
++
++            return overlay.HasValue ? overlay : null;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/DefaultModuleDefaultValueProvider.cs b/src/api/FastFrame.Metadata/DefaultModuleDefaultValueProvider.cs
+new file mode 100644
+index 0000000..f2a8451
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/DefaultModuleDefaultValueProvider.cs
+@@ -0,0 +1,44 @@
++using FastFrame.Entity;
++using FastFrame.Infrastructure.Interface;
++using FastFrame.Infrastructure.Module;
++using Microsoft.Extensions.DependencyInjection;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 默认表单值实现：保留原有"当前用户+当前时间"逻辑
++    /// </summary>
++    public class DefaultModuleDefaultValueProvider(IServiceProvider loader) : IModuleDefaultValueProvider
++    {
++        public object CreateDefaultValue(Type entityType, ModuleStruct module)
++        {
++            var instance = Activator.CreateInstance(entityType);
++
++            if (instance is IHasManage hasManage)
++            {
++                var curr = loader.GetService<IApplicationSession>()?.CurrUser;
++                hasManage.Create_User_Id = curr?.Id;
++                hasManage.CreateTime = DateTime.Now;
++                hasManage.Modify_User_Id = curr?.Id;
++                hasManage.ModifyTime = DateTime.Now;
++            }
++
++            if (instance is IHaveNumber haveNumber)
++                haveNumber.SetNumber("保存时自动生成");
++
++            var dic = instance
++                .GetType()
++                .GetProperties()
++                .ToDictionary(v => v.Name, v => v.GetValue(instance));
++
++            foreach (var item in module.FieldInfoStruts)
++                if (!dic.ContainsKey(item.Name))
++                    dic.Add(item.Name, null);
++
++            return dic;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/FastFrame.Metadata.csproj b/src/api/FastFrame.Metadata/FastFrame.Metadata.csproj
+new file mode 100644
+index 0000000..66611d6
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/FastFrame.Metadata.csproj
+@@ -0,0 +1,23 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++	<PropertyGroup>
++		<TargetFramework>net11.0</TargetFramework>
++		<ImplicitUsings>enable</ImplicitUsings>
++		<EnablePreviewFeatures>true</EnablePreviewFeatures>
++		<LangVersion>preview</LangVersion>
++		<OutputType>Library</OutputType>
++		<NoWarn>1701;1702;1591</NoWarn>
++	</PropertyGroup>
++
++	<ItemGroup>
++		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.1" />
++	</ItemGroup>
++
++	<ItemGroup>
++		<ProjectReference Include="..\FastFrame.Entity\FastFrame.Entity.csproj" />
++		<ProjectReference Include="..\FastFrame.Infrastructure\FastFrame.Infrastructure.csproj" />
++		<ProjectReference Include="..\FastFrame.Database\FastFrame.Database.csproj" />
++		<ProjectReference Include="..\FastFrame.Repository\FastFrame.Repository.csproj" />
++	</ItemGroup>
++
++</Project>
+diff --git a/src/api/FastFrame.Metadata/IMetadataProvider.cs b/src/api/FastFrame.Metadata/IMetadataProvider.cs
+new file mode 100644
+index 0000000..f53b6eb
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/IMetadataProvider.cs
+@@ -0,0 +1,37 @@
++using FastFrame.Infrastructure.Module;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 元数据基础源(反射源)
++    /// </summary>
++    public interface IMetadataProvider
++    {
++        /// <summary>
++        /// 排序值(越小越靠前)
++        /// </summary>
++        int Order { get; }
++
++        /// <summary>
++        /// 尝试获取模块元数据(不包含默认表单值)
++        /// </summary>
++        /// <param name="moduleName"></param>
++        /// <param name="module"></param>
++        /// <returns></returns>
++        bool TryGet(string moduleName, out ModuleStruct module);
++    }
++
++    /// <summary>
++    /// 元数据覆盖层(数据库源)
++    /// </summary>
++    public interface IMetadataOverlayProvider
++    {
++        /// <summary>
++        /// 获取覆盖层(空表返回null)
++        /// </summary>
++        /// <param name="moduleName"></param>
++        /// <param name="tenantId"></param>
++        /// <returns></returns>
++        MetadataOverlay GetOverlay(string moduleName, string tenantId);
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/IModuleDefaultValueProvider.cs b/src/api/FastFrame.Metadata/IModuleDefaultValueProvider.cs
+new file mode 100644
+index 0000000..084b917
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/IModuleDefaultValueProvider.cs
+@@ -0,0 +1,19 @@
++using FastFrame.Infrastructure.Module;
++using System;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 模块默认表单值提供者(扩展点)
++    /// </summary>
++    public interface IModuleDefaultValueProvider
++    {
++        /// <summary>
++        /// 生成模块表单的默认值对象
++        /// </summary>
++        /// <param name="entityType">实体类型</param>
++        /// <param name="module">模块元数据</param>
++        /// <returns></returns>
++        object CreateDefaultValue(Type entityType, ModuleStruct module);
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/MetadataCache.cs b/src/api/FastFrame.Metadata/MetadataCache.cs
+new file mode 100644
+index 0000000..c1cccbd
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/MetadataCache.cs
+@@ -0,0 +1,60 @@
++using FastFrame.Infrastructure.Module;
++using Microsoft.Extensions.Caching.Memory;
++using System;
++using System.Collections.Concurrent;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 元数据缓存(键含模块与租户)
++    /// </summary>
++    public class MetadataCache(IMemoryCache memoryCache)
++    {
++        private static readonly TimeSpan Expiration = TimeSpan.FromMinutes(30);
++
++        private static readonly ConcurrentDictionary<string, byte> keys = new();
++
++        /// <summary>
++        /// 缓存键
++        /// </summary>
++        public static string BuildKey(string moduleName, string tenantId, bool overlayEnabled)
++            => $"phase2:meta:{(overlayEnabled ? "overlay" : "base")}:{moduleName}:{tenantId}";
++
++        public bool TryGet(string key, out ModuleStruct module)
++        {
++            return memoryCache.TryGetValue(key, out module) && module != null;
++        }
++
++        public void Set(string key, ModuleStruct module)
++        {
++            memoryCache.Set(key, module, Expiration);
++            keys.TryAdd(key, 0);
++        }
++
++        /// <summary>
++        /// 失效指定模块(所有租户/开关组合)
++        /// </summary>
++        public void Invalidate(string moduleName)
++        {
++            var modulePrefix = $":{moduleName}:";
++            foreach (var key in keys.Keys)
++            {
++                if (key.Contains(modulePrefix, StringComparison.OrdinalIgnoreCase))
++                {
++                    memoryCache.Remove(key);
++                    keys.TryRemove(key, out _);
++                }
++            }
++        }
++
++        /// <summary>
++        /// 全部失效
++        /// </summary>
++        public void InvalidateAll()
++        {
++            foreach (var key in keys.Keys)
++                memoryCache.Remove(key);
++            keys.Clear();
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/MetadataOverlay.cs b/src/api/FastFrame.Metadata/MetadataOverlay.cs
+new file mode 100644
+index 0000000..0ad53d8
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/MetadataOverlay.cs
+@@ -0,0 +1,69 @@
++using System.Collections.Generic;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 元数据覆盖层(全部字段可空，空值不覆盖)
++    /// </summary>
++    public class MetadataOverlay
++    {
++        /// <summary>
++        /// 模块说明
++        /// </summary>
++        public string Description { get; set; }
++
++        /// <summary>
++        /// 树结构
++        /// </summary>
++        public bool? IsTree { get; set; }
++
++        /// <summary>
++        /// 是否允许导入
++        /// </summary>
++        public bool? AllowImport { get; set; }
++
++        /// <summary>
++        /// 字段覆盖
++        /// </summary>
++        public List<FieldOverlay> Fields { get; } = [];
++
++        /// <summary>
++        /// 规则覆盖(追加到特性规则之后)
++        /// </summary>
++        public List<FieldRuleOverlay> Rules { get; } = [];
++
++        /// <summary>
++        /// 是否有任何有效覆盖
++        /// </summary>
++        public bool HasValue => Description != null || IsTree != null || AllowImport != null || Fields.Count > 0 || Rules.Count > 0;
++    }
++
++    /// <summary>
++    /// 字段覆盖
++    /// </summary>
++    public class FieldOverlay
++    {
++        public string FieldName { get; set; }
++        public string DataType { get; set; }
++        public string Widget { get; set; }
++        public string PropsJson { get; set; }
++        public string Hide { get; set; }
++        public string Readonly { get; set; }
++        public bool? IsRequired { get; set; }
++        public int? OrderVal { get; set; }
++        public string Description { get; set; }
++        public string Permission { get; set; }
++        public string ExtJson { get; set; }
++    }
++
++    /// <summary>
++    /// 规则覆盖
++    /// </summary>
++    public class FieldRuleOverlay
++    {
++        public string FieldName { get; set; }
++        public string RuleName { get; set; }
++        public string RuleParsJson { get; set; }
++        public string Message { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/MetadataResolver.cs b/src/api/FastFrame.Metadata/MetadataResolver.cs
+new file mode 100644
+index 0000000..3df1dc7
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/MetadataResolver.cs
+@@ -0,0 +1,264 @@
++using FastFrame.Entity;
++using FastFrame.Infrastructure.Identity;
++using FastFrame.Infrastructure.Module;
++using Microsoft.Extensions.Configuration;
++using Newtonsoft.Json;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 元数据解析器：Base(反射) → 全局覆盖 → 租户覆盖，只覆盖非空字段
++    /// </summary>
++    public interface IMetadataResolver
++    {
++        /// <summary>
++        /// 获取模块结构
++        /// </summary>
++        ModuleStruct GetModuleStruts(string name);
++
++        /// <summary>
++        /// 需要审核的模块
++        /// </summary>
++        IEnumerable<KeyValuePair<string, string>> HaveCheckModuleList();
++
++        /// <summary>
++        /// 需要编码的模块
++        /// </summary>
++        IEnumerable<KeyValuePair<string, string>> HaveNumberModuleList();
++
++        /// <summary>
++        /// 注册模块(覆盖语义)
++        /// </summary>
++        void RegisterModule(params ModuleStruct[] moduleStructs);
++
++        /// <summary>
++        /// 失效指定模块
++        /// </summary>
++        void Invalidate(string moduleName);
++    }
++
++    /// <summary>
++    /// 元数据解析器实现
++    /// </summary>
++    public class MetadataResolver(IMetadataProvider baseProvider,
++                                  IMetadataOverlayProvider overlayProvider,
++                                  IModuleDefaultValueProvider defaultValueProvider,
++                                  MetadataCache cache,
++                                  IConfiguration configuration,
++                                  IModuleDesProvider descriptionProvider,
++                                  ITenantContext tenantContext) : IMetadataResolver
++    {
++        private static readonly Dictionary<string, ModuleStruct> registered = new();
++        private static readonly object sync = new();
++
++        /*与原实现保持一致：两个列表共用同一份缓存*/
++        private static IEnumerable<KeyValuePair<string, string>> moduleListCache;
++        private static readonly object listSync = new();
++
++        public ModuleStruct GetModuleStruts(string name)
++        {
++            if (string.IsNullOrWhiteSpace(name))
++                return null;
++
++            name = name.ToLowerInvariant();
++
++            lock (sync)
++            {
++                if (registered.TryGetValue(name, out var registeredModule))
++                    return Clone(registeredModule);
++            }
++
++            if (!TypeManger.TryGetType(name, out var type))
++                return null;
++
++            var overlayEnabled = IsOverlayEnabled();
++            var tenantId = tenantContext?.TenantId;
++            var cacheKey = MetadataCache.BuildKey(name, tenantId, overlayEnabled);
++
++            if (!cache.TryGet(cacheKey, out var module))
++            {
++                if (!baseProvider.TryGet(name, out var baseModule) || baseModule == null)
++                    return null;
++
++                module = Clone(baseModule);
++                module.Tenant_Id = tenantId;
++
++                if (overlayEnabled)
++                    ApplyOverlay(module, overlayProvider.GetOverlay(module.Name, tenantId));
++
++                cache.Set(cacheKey, module);
++            }
++
++            var result = Clone(module);
++            result.Form = defaultValueProvider.CreateDefaultValue(type, result);
++            return result;
++        }
++
++        public IEnumerable<KeyValuePair<string, string>> HaveCheckModuleList() => BuildModuleList(typeof(IHaveCheck));
++
++        public IEnumerable<KeyValuePair<string, string>> HaveNumberModuleList() => BuildModuleList(typeof(IHaveNumber));
++
++        private IEnumerable<KeyValuePair<string, string>> BuildModuleList(Type interfaceType)
++        {
++            lock (listSync)
++            {
++                if (moduleListCache == null)
++                    moduleListCache = TypeManger.RegisterdTypes
++                      .Where(v => interfaceType.IsAssignableFrom(v) && v.IsClass && !v.IsAbstract)
++                      .Select(v => new KeyValuePair<string, string>(v.Name, descriptionProvider.GetClassDescription(v)))
++                      .Concat(registered.Values.Where(v => v.HaveCheck).Select(v => new KeyValuePair<string, string>(v.Name, v.Description)))
++                      .Distinct()
++                      .ToList();
++
++                return moduleListCache;
++            }
++        }
++
++        public void RegisterModule(params ModuleStruct[] moduleStructs)
++        {
++            if (moduleStructs == null)
++                return;
++
++            lock (sync)
++            {
++                foreach (var item in moduleStructs)
++                {
++                    if (item == null || string.IsNullOrWhiteSpace(item.Name))
++                        continue;
++
++                    /*覆盖语义：重复注册不抛异常*/
++                    registered[item.Name.ToLowerInvariant()] = item;
++                }
++            }
++
++            foreach (var item in moduleStructs)
++                if (item != null && !string.IsNullOrWhiteSpace(item.Name))
++                    Invalidate(item.Name);
++        }
++
++        public void Invalidate(string moduleName)
++        {
++            if (string.IsNullOrWhiteSpace(moduleName))
++                return;
++
++            cache.Invalidate(moduleName.ToLowerInvariant());
++
++            lock (listSync)
++                moduleListCache = null;
++        }
++
++        private bool IsOverlayEnabled()
++            => string.Equals(configuration?["Feature:MetaOverlay"], "true", StringComparison.OrdinalIgnoreCase);
++
++        private static void ApplyOverlay(ModuleStruct module, MetadataOverlay overlay)
++        {
++            if (overlay == null)
++                return;
++
++            module.Description = overlay.Description ?? module.Description;
++            module.IsTree = overlay.IsTree ?? module.IsTree;
++            module.AllowImport = overlay.AllowImport ?? module.AllowImport;
++
++            foreach (var item in overlay.Fields)
++            {
++                var field = module.FieldInfoStruts
++                    .FirstOrDefault(v => string.Equals(v.Name, item.FieldName, StringComparison.OrdinalIgnoreCase));
++
++                if (field == null)
++                    continue;
++
++                field.DataType = item.DataType ?? field.DataType;
++                field.Widget = item.Widget ?? field.Widget;
++                field.Props = Deserialize<Dictionary<string, object>>(item.PropsJson) ?? field.Props;
++                field.Hide = item.Hide ?? field.Hide;
++                field.Readonly = item.Readonly ?? field.Readonly;
++                field.IsRequired = item.IsRequired ?? field.IsRequired;
++                field.OrderVal = item.OrderVal ?? field.OrderVal;
++                field.Description = item.Description ?? field.Description;
++                field.Permission = item.Permission ?? field.Permission;
++                field.Ext = Deserialize<Dictionary<string, object>>(item.ExtJson) ?? field.Ext;
++            }
++
++            foreach (var item in overlay.Rules)
++            {
++                var field = module.FieldInfoStruts
++                    .FirstOrDefault(v => string.Equals(v.Name, item.FieldName, StringComparison.OrdinalIgnoreCase));
++
++                if (field == null || string.IsNullOrWhiteSpace(item.RuleName))
++                    continue;
++
++                var pars = Deserialize<string[]>(item.RuleParsJson) ?? Array.Empty<string>();
++                field.Rules = (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
++                                .Concat(new[] { new ModuleFieldRule(item.RuleName, pars) { Message = item.Message } })
++                                .ToList();
++            }
++
++            /*覆盖后重新计算版本，保证ETag随覆盖内容变化*/
++            module.Version = MetadataVersion.Compute(module.Name.ToLowerInvariant(), module.FieldInfoStruts);
++        }
++
++        private static T Deserialize<T>(string json) where T : class
++        {
++            if (string.IsNullOrWhiteSpace(json))
++                return null;
++
++            try
++            {
++                return JsonConvert.DeserializeObject<T>(json);
++            }
++            catch
++            {
++                return null;
++            }
++        }
++
++        /// <summary>
++        /// 复制一份元数据，避免请求级Form写入共享缓存
++        /// </summary>
++        private static ModuleStruct Clone(ModuleStruct source)
++        {
++            return new ModuleStruct
++            {
++                Name = source.Name,
++                Description = source.Description,
++                IsTree = source.IsTree,
++                HasManage = source.HasManage,
++                HasFiles = source.HasFiles,
++                HaveCheck = source.HaveCheck,
++                HaveNumber = source.HaveNumber,
++                Version = source.Version,
++                SchemaRevision = source.SchemaRevision,
++                Tenant_Id = source.Tenant_Id,
++                AllowImport = source.AllowImport,
++                Form = source.Form,
++                FieldInfoStruts = (source.FieldInfoStruts ?? []).Select(v => new ModuleFieldStrut
++                {
++                    Name = v.Name,
++                    Type = v.Type,
++                    DataType = v.DataType,
++                    Description = v.Description,
++                    Hide = v.Hide,
++                    Readonly = v.Readonly,
++                    Rules = v.Rules,
++                    Relate = v.Relate,
++                    RelateKeyFieldName = v.RelateKeyFieldName,
++                    RelateIsTree = v.RelateIsTree,
++                    EnumValues = v.EnumValues,
++                    IsRequired = v.IsRequired,
++                    Length = v.Length,
++                    GroupNames = v.GroupNames,
++                    EnumItemInfo = v.EnumItemInfo,
++                    IsLink = v.IsLink,
++                    Widget = v.Widget,
++                    Props = v.Props,
++                    OrderVal = v.OrderVal,
++                    Permission = v.Permission,
++                    Ext = v.Ext
++                }).ToList()
++            };
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs b/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs
+new file mode 100644
+index 0000000..df5c8e7
+--- /dev/null
++++ b/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs
+@@ -0,0 +1,203 @@
++using FastFrame.Entity;
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Module;
++using System;
++using System.Collections.Generic;
++using System.ComponentModel.DataAnnotations;
++using System.Linq;
++using System.Reflection;
++
++namespace FastFrame.Metadata
++{
++    /// <summary>
++    /// 反射元数据源：把原先ModuleExportProvider中的反射逻辑迁出
++    /// </summary>
++    public class ReflectionMetadataProvider(IModuleDesProvider descriptionProvider) : IMetadataProvider
++    {
++        private static readonly Dictionary<string, ModuleStruct> cache = new();
++        private static readonly object sync = new();
++
++        public int Order => 0;
++
++        public bool TryGet(string moduleName, out ModuleStruct module)
++        {
++            module = null;
++            if (string.IsNullOrWhiteSpace(moduleName))
++                return false;
++
++            var name = moduleName.ToLowerInvariant();
++            if (!TypeManger.TryGetType(name, out var type))
++                return false;
++
++            lock (sync)
++            {
++                if (!cache.TryGetValue(name, out module))
++                {
++                    module = Build(name, type);
++                    cache[name] = module;
++                }
++            }
++
++            return module != null;
++        }
++
++        /// <summary>
++        /// 清空反射缓存(仅供测试/失效使用)
++        /// </summary>
++        public static void ClearCache()
++        {
++            lock (sync)
++                cache.Clear();
++        }
++
++        private ModuleStruct Build(string name, Type type)
++        {
++            var fieldInfoStructs = new List<ModuleFieldStrut>();
++
++            foreach (var x in type.GetProperties())
++            {
++                /*排除标志*/
++                if (TryGetAttribute<ExcludeAttribute>(x, out _))
++                    continue;
++
++                TryGetAttribute<HideAttribute>(x, out var hideAttribute);
++                TryGetAttribute<ReadOnlyAttribute>(x, out var readOnlyAttribute);
++                TryGetAttribute<RelatedToAttribute>(x, out var relatedToAttribute);
++                TryGetAttribute<RequiredAttribute>(x, out var requiredAttribute);
++
++                /*实际类型*/
++                var nullableType = T4Help.GetNullableType(x.PropertyType);
++
++                TryGetAttribute<StringLengthAttribute>(x, out var stringLengthAttribute);
++                TryGetAttribute<FormGroupAttribute>(x, out var formGroupAttribute);
++                TryGetAttribute<EnumItemAttribute>(x, out var enumItemAttribute);
++                TryGetAttribute<IsPrimaryFieldAttribute>(x, out var isPrimaryFieldAttribute);
++
++                /*字段信息*/
++                if (relatedToAttribute?.RelatedType != null)
++                {
++                    var type_name = relatedToAttribute.RelatedType == typeof(Entity.Basis.Resource) ? "File" : "String";
++                    fieldInfoStructs.Add(new ModuleFieldStrut()
++                    {
++                        Name = x.Name.Replace("_Id", "_Value"),
++                        Type = type_name,
++                        DataType = type_name,
++                        Description = descriptionProvider.GetPropertyDescription(x),
++                        Hide = hideAttribute?.HideMark.ToString(),
++                        Readonly = readOnlyAttribute?.ReadOnlyMark.ToString(),
++                        Rules = GetRules(x),
++                        Relate = relatedToAttribute.RelatedType.Name,
++                        RelateKeyFieldName = x.Name,
++                        RelateIsTree = typeof(ITreeEntity).IsAssignableFrom(relatedToAttribute.RelatedType),
++                        Length = null,
++                        EnumValues = Array.Empty<KeyValuePair<string, string>>(),
++                        IsRequired = requiredAttribute != null,
++                        GroupNames = formGroupAttribute?.GroupNames,
++                        IsLink = isPrimaryFieldAttribute != null,
++                        EnumItemInfo = null
++                    });
++                }
++                else
++                {
++                    var type_is_array = nullableType != typeof(string) &&
++                        nullableType
++                        .GetInterfaces()
++                        .Any(v => v.IsGenericType && v.GetGenericTypeDefinition() == typeof(IEnumerable<>));
++
++                    if (nullableType != typeof(string) &&
++                       !type_is_array &&
++                       nullableType.IsGenericType &&
++                       nullableType.IsInterface &&
++                       nullableType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
++                    {
++                        type_is_array = true;
++                    }
++
++                    var type_name = type_is_array ? "Array" : nullableType.Name;
++
++                    fieldInfoStructs.Add(new ModuleFieldStrut()
++                    {
++                        Name = x.Name,
++                        Type = type_name,
++                        DataType = type_name,
++                        Description = descriptionProvider.GetPropertyDescription(x),
++                        Hide = hideAttribute?.HideMark.ToString(),
++                        Readonly = readOnlyAttribute?.ReadOnlyMark.ToString(),
++                        Rules = GetRules(x),
++                        Relate = null,
++                        RelateIsTree = false,
++                        RelateKeyFieldName = x.Name,
++                        Length = stringLengthAttribute?.MaximumLength,
++                        EnumValues = GetEnumValues(nullableType),
++                        IsRequired = requiredAttribute != null,
++                        GroupNames = formGroupAttribute?.GroupNames,
++                        IsLink = isPrimaryFieldAttribute != null,
++                        EnumItemInfo = enumItemAttribute == null ? null : (int)enumItemAttribute.Name
++                    });
++                }
++            }
++
++            var @struct = new ModuleStruct()
++            {
++                Name = type.Name,
++                Form = null,
++                Description = descriptionProvider.GetClassDescription(type),
++                FieldInfoStruts = fieldInfoStructs,
++                IsTree = typeof(ITreeEntity).IsAssignableFrom(type),
++                HasManage = typeof(IHasManage).IsAssignableFrom(type),
++                HasFiles = typeof(IHaveMultiFile).IsAssignableFrom(type),
++                HaveCheck = typeof(IHaveCheck).IsAssignableFrom(type),
++                HaveNumber = typeof(IHaveNumber).IsAssignableFrom(type),
++                SchemaRevision = 1,
++                AllowImport = false,
++            };
++
++            @struct.Version = MetadataVersion.Compute(name, fieldInfoStructs);
++
++            return @struct;
++        }
++
++        private IEnumerable<KeyValuePair<string, string>> GetEnumValues(Type type)
++        {
++            if (type.IsArray)
++                type = type.GetElementType();
++
++            type = T4Help.GetNullableType(type);
++
++            if (!type.IsEnum)
++                return null;
++
++            return Enum
++                 .GetNames(type)
++                 .Select(item => new KeyValuePair<string, string>(item, descriptionProvider.GetEnumSummary(type, item)));
++        }
++
++        private IEnumerable<ModuleFieldRule> GetRules(PropertyInfo prop)
++        {
++            if (TryGetAttribute<RequiredAttribute>(prop, out _))
++                yield return new ModuleFieldRule("required");
++
++            if (TryGetAttribute<StringLengthAttribute>(prop, out var stringLengthAttribute))
++                yield return new ModuleFieldRule("stringLength",
++                    stringLengthAttribute.MinimumLength.ToString(),
++                    stringLengthAttribute.MaximumLength.ToString());
++
++            if (TryGetAttribute<RangeAttribute>(prop, out var rangeAttribute))
++                yield return new ModuleFieldRule("range",
++                    rangeAttribute.Minimum?.ToString() ?? string.Empty,
++                    rangeAttribute.Maximum?.ToString() ?? string.Empty);
++
++            if (TryGetAttribute<UniqueAttribute>(prop, out var uniqueAttribute))
++                yield return new ModuleFieldRule("unique", new[] { prop.DeclaringType.Name }.Concat(uniqueAttribute.UniqueNames.Append(prop.Name)).ToArray());
++
++            if (TryGetAttribute<UniqueAttribute>(prop, out _))
++                yield return new ModuleFieldRule($"is{T4Help.GetNullableType(prop.PropertyType).Name}");
++        }
++
++        private static bool TryGetAttribute<T>(PropertyInfo propertyInfo, out T attr) where T : Attribute
++        {
++            attr = propertyInfo.GetCustomAttribute<T>();
++            return attr != null;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Repository/BaseRepository.cs b/src/api/FastFrame.Repository/BaseRepository.cs
+index fbc9075..0ad4fd4 100644
+--- a/src/api/FastFrame.Repository/BaseRepository.cs
++++ b/src/api/FastFrame.Repository/BaseRepository.cs
+@@ -1,14 +1,20 @@
+ ﻿using FastFrame.Database;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Audit;
+ using FastFrame.Infrastructure.EventBus;
+ using FastFrame.Infrastructure.Interface;
+ using FastFrame.Repository.Events;
+ using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.ChangeTracking;
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
+ using System;
++using System.Collections.Generic;
+ using System.Data;
+ using System.Linq;
+ using System.Linq.Expressions;
++using System.Reflection;
+ using System.Threading.Tasks;
+ 
+ namespace FastFrame.Repository
+@@ -20,6 +26,157 @@ namespace FastFrame.Repository
+     {
+         private const string TranCommitSuccessEventKey = "TranCommitSuccessEventKey";
+ 
++        /// <summary>
++        /// 审计批次ID：同一仓储实例(请求范围)内共享
++        /// </summary>
++        private string auditBatchId;
++
++        private string AuditBatchId => auditBatchId ??= IdGenerate.NetLongId().ToString();
++
++        private static readonly BindingFlags auditPropertyFlags = BindingFlags.Public | BindingFlags.Instance;
++
++        /// <summary>
++        /// 是否开启当前模块的审计
++        /// </summary>
++        private bool AuditEnabled()
++        {
++            /*不审计审计表自身*/
++            if (typeof(T) == typeof(Entity.Basis.AuditLog))
++                return false;
++
++            var configuration = loader.GetService<IConfiguration>();
++            if (configuration == null)
++                return false;
++
++            return configuration
++                .GetSection("Feature:Audit:Modules")
++                .GetChildren()
++                .Select(v => v.Value)
++                .Any(v => string.Equals(v, typeof(T).Name, StringComparison.OrdinalIgnoreCase));
++        }
++
++        /// <summary>
++        /// 提交成功后写审计；审计失败不得影响业务响应
++        /// </summary>
++        private void AddAuditListen(List<AuditRecord> records)
++        {
++            if (records == null || records.Count == 0 || !AuditEnabled())
++                return;
++
++            AddCommitEventListen(async sp =>
++            {
++                try
++                {
++                    var writer = sp.GetService<IAuditWriter>();
++                    if (writer != null)
++                        await writer.WriteAsync(records);
++                }
++                catch
++                {
++                    /*审计为旁路能力，写入异常只记录在日志侧，不冒泡*/
++                }
++            });
++        }
++
++        /// <summary>
++        /// 新增/删除的快照审计(逐字段)
++        /// </summary>
++        private List<AuditRecord> BuildSnapshotAuditRecords(T entity, string action)
++        {
++            var records = new List<AuditRecord>();
++            if (entity == null || !AuditEnabled())
++                return records;
++
++            var currUser = CurrUser;
++            var tenantId = AppSession?.Tenant_Id;
++            var ipAddress = AppSession?.GetIPAddress()?.ToString();
++
++            foreach (var property in typeof(T).GetProperties(auditPropertyFlags))
++            {
++                if (property.GetIndexParameters().Length > 0 || !property.CanRead)
++                    continue;
++
++                /*主键与租户列不入审计明细*/
++                if (property.Name is "Id" or "Tenant_Id")
++                    continue;
++
++                var text = AuditOptions.ToText(property.GetValue(entity));
++                if (string.IsNullOrEmpty(text))
++                    continue;
++
++                text = AuditOptions.MaskIfSensitive(property.Name, text);
++
++                records.Add(new AuditRecord
++                {
++                    ModuleName = typeof(T).Name,
++                    BillId = entity.Id,
++                    Action = action,
++                    FieldName = property.Name,
++                    BeforeValue = action == "Delete" ? text : null,
++                    AfterValue = action == "Add" ? text : null,
++                    OperatorId = currUser?.Id,
++                    OperateTime = DateTime.Now,
++                    IPAddress = ipAddress,
++                    TenantId = tenantId,
++                    BatchId = AuditBatchId
++                });
++            }
++
++            return records;
++        }
++
++        /// <summary>
++        /// 更新的字段级diff(只读OriginalValues/CurrentValues，不改更新语义)
++        /// </summary>
++        private List<AuditRecord> BuildUpdateAuditRecords(EntityEntry<T> entry, T entity)
++        {
++            var records = new List<AuditRecord>();
++            if (entity == null || !AuditEnabled())
++                return records;
++
++            /*未跟踪实体没有原值快照，无法计算diff(已知限制，不改变全列覆盖语义)*/
++            if (entry.State == EntityState.Detached)
++                return records;
++
++            context.ChangeTracker.DetectChanges();
++
++            var currUser = CurrUser;
++            var tenantId = AppSession?.Tenant_Id;
++            var ipAddress = AppSession?.GetIPAddress()?.ToString();
++
++            foreach (var property in entry.Metadata.GetProperties())
++            {
++                if (property.IsShadowProperty() || property.PropertyInfo == null)
++                    continue;
++
++                if (property.Name is "Id" or "Tenant_Id")
++                    continue;
++
++                var originalValue = entry.OriginalValues[property.Name];
++                var currentValue = entry.CurrentValues[property.Name];
++
++                if (Equals(originalValue, currentValue))
++                    continue;
++
++                records.Add(new AuditRecord
++                {
++                    ModuleName = typeof(T).Name,
++                    BillId = entity.Id,
++                    Action = "Update",
++                    FieldName = property.Name,
++                    BeforeValue = AuditOptions.MaskIfSensitive(property.Name, AuditOptions.ToText(originalValue)),
++                    AfterValue = AuditOptions.MaskIfSensitive(property.Name, AuditOptions.ToText(currentValue)),
++                    OperatorId = currUser?.Id,
++                    OperateTime = DateTime.Now,
++                    IPAddress = ipAddress,
++                    TenantId = tenantId,
++                    BatchId = AuditBatchId
++                });
++            }
++
++            return records;
++        }
++
+         /// <summary>
+         /// 添加事务提交后的事件
+         /// 注意:此处的回调中一定要处理异常
+@@ -47,6 +204,9 @@ namespace FastFrame.Repository
+             var entityEntry = context.Entry(entity);
+             entityEntry.State = EntityState.Added;
+ 
++            /*提交成功后写审计(新增逐字段记录)*/
++            AddAuditListen(BuildSnapshotAuditRecords(entity, "Add"));
++
+             await Task.CompletedTask;
+ 
+             return entityEntry.Entity;
+@@ -57,6 +217,9 @@ namespace FastFrame.Repository
+         /// </summary> 
+         public virtual async Task DeleteAsync(T entity)
+         {
++            /*删除前先取快照，提交成功后写审计*/
++            AddAuditListen(BuildSnapshotAuditRecords(entity, "Delete"));
++
+             if (entity is IHasManage hasManage)
+             {
+                 hasManage.Modify_User_Id = CurrUser?.Id;
+@@ -94,11 +257,15 @@ namespace FastFrame.Repository
+         {
+             await Task.CompletedTask;
+ 
++            var entityEntry = context.Entry(entity);
++
++            /*只读OriginalValues/CurrentValues计算字段级diff，不改变全列覆盖语义*/
++            AddAuditListen(BuildUpdateAuditRecords(entityEntry, entity));
++
+             /*如果附加过了，则不重新附加*/
+             if (context.ChangeTracker.Entries<T>().Any(v => v.State != EntityState.Detached && v.Entity.Id == entity.Id))
+                 return entity;
+ 
+-            var entityEntry = context.Entry(entity);
+             entityEntry.State = EntityState.Modified;
+ 
+             //await EventBus.TriggerEventAsync(new EntityUpdateing<T>(entityEntry.Entity));
+diff --git a/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+new file mode 100644
+index 0000000..c08033e
+--- /dev/null
++++ b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+@@ -0,0 +1,50 @@
++using FastFrame.Infrastructure.Module;
++using Microsoft.VisualStudio.TestTools.UnitTesting;
++using System.Collections.Generic;
++
++namespace FastFrame.Test
++{
++    /// <summary>
++    /// 阶段二可离线验证的修复回归(M1)
++    /// </summary>
++    [TestClass]
++    public class Phase2MetadataTests
++    {
++        /// <summary>
++        /// P-05：规则变化必须改变元数据版本(ETag)
++        /// </summary>
++        [TestMethod]
++        public void MetadataVersion_ChangesWhenRulesChange()
++        {
++            var fields = new List<ModuleFieldStrut>
++            {
++                new()
++                {
++                    Name = "Name",
++                    Type = "String",
++                    Rules = [new ModuleFieldRule("required")]
++                }
++            };
++
++            var before = MetadataVersion.Compute("dept", fields);
++
++            fields[0].Rules = [new ModuleFieldRule("stringLength", "1", "20")];
++
++            var after = MetadataVersion.Compute("dept", fields);
++
++            Assert.AreNotEqual(before, after);
++        }
++
++        /// <summary>
++        /// P-08：If-None-Match 单头多值/弱标签/星号/大小写
++        /// </summary>
++        [TestMethod]
++        public void ETagMatcher_MatchesMultiValueWeakTagAndStar()
++        {
++            Assert.IsTrue(ETagMatcher.Matches("\"other\", W/\"v1\"", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("*", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("\"V1\"", "v1"));
++            Assert.IsFalse(ETagMatcher.Matches("\"other\", \"v2\"", "v1"));
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs b/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs
+new file mode 100644
+index 0000000..9f05108
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs
+@@ -0,0 +1,54 @@
++using FastFrame.Application;
++using FastFrame.Entity.Basis;
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Interface;
++using FastFrame.Infrastructure.Permission;
++using FastFrame.Repository;
++using Microsoft.AspNetCore.Mvc;
++using System.Linq;
++using System.Threading.Tasks;
++
++namespace FastFrame.WebHost.Controllers.Basis
++{
++    /// <summary>
++    /// 业务数据变更审计查询(只读)
++    /// </summary>
++    [ApiController]
++    [Route("api/[controller]/[action]")]
++    public class AuditLogController(IRepository<AuditLog> repository, IApplicationSession appSession) : ControllerBase
++    {
++        /// <summary>
++        /// 审计列表
++        /// </summary>
++        /// <param name="module">模块名</param>
++        /// <param name="billId">单据ID</param>
++        /// <param name="page_index">页码</param>
++        /// <param name="page_size">每页数量</param>
++        /// <returns></returns>
++        [HttpGet]
++        [Permission("List", "审计查询")]
++        public async Task<IPageList<AuditLog>> List(string module, string billId, int page_index = 1, int page_size = 20)
++        {
++            IQueryable<AuditLog> query = repository.Queryable;
++
++            /*审计表不实现IHasTenant，这里显式按当前租户隔离；根租户保持全量可见*/
++            var tenantId = appSession?.Tenant_Id;
++            if (!tenantId.IsNullOrWhiteSpace())
++                query = query.Where(v => v.Tenant_Id == tenantId);
++
++            if (!string.IsNullOrWhiteSpace(module))
++                query = query.Where(v => v.ModuleName == module);
++
++            if (!string.IsNullOrWhiteSpace(billId))
++                query = query.Where(v => v.Bill_Id == billId);
++
++            query = query.OrderByDescending(v => v.OperateTime);
++
++            return await query.PageListAsync(new Pagination<AuditLog>
++            {
++                PageIndex = page_index,
++                PageSize = page_size
++            });
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Controllers/CommonController.cs b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
+index 04b400b..f41c8a5 100644
+--- a/src/api/FastFrame.WebHost/Controllers/CommonController.cs
++++ b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
+@@ -6,6 +6,7 @@ using FastFrame.Infrastructure.RSAOperate;
+ using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
+ using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.Configuration;
+ using System.Collections.Generic;
+ using System.Diagnostics;
+ using System.Linq;
+@@ -16,10 +17,11 @@ using System.Text;
+ namespace FastFrame.WebHost.Controllers
+ {
+     [AllowAnonymous]
+-    public class CommonController(IModuleExportProvider moduleExportProvider, RSAProvider rsaProvider) : BaseController
++    public class CommonController(IModuleExportProvider moduleExportProvider, RSAProvider rsaProvider, IConfiguration configuration) : BaseController
+     {
+         private readonly IModuleExportProvider moduleExportProvider = moduleExportProvider;
+         private readonly RSAProvider rsaProvider = rsaProvider;
++        private readonly IConfiguration configuration = configuration;
+ 
+         /// <summary>
+         /// 生成ID
+@@ -37,9 +39,24 @@ namespace FastFrame.WebHost.Controllers
+         /// <param name="typeName"></param>
+         /// <returns></returns>
+         [HttpGet("{typeName}")]
+-        public ModuleStruct ModuleStruts(string typeName)
++        public ActionResult<ModuleStruct> ModuleStruts(string typeName)
+         {
+-            return moduleExportProvider.GetModuleStruts(typeName);
++            var module = moduleExportProvider.GetModuleStruts(typeName);
++            if (module == null)
++                return (ModuleStruct)null;
++
++            /*版本化开关关闭时保持原行为：不写ETag、不处理If-None-Match*/
++            if (!configuration.GetValue("Feature:MetaVersioning", true) || string.IsNullOrWhiteSpace(module.Version))
++                return module;
++
++            var etag = $"\"{module.Version}\"";
++            Response.Headers.ETag = etag;
++
++            var ifNoneMatch = Request.Headers.IfNoneMatch;
++            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => ETagMatcher.Matches(v, module.Version)))
++                return new StatusCodeResult(StatusCodes.Status304NotModified);
++
++            return module;
+         }
+ 
+         /// <summary>
+diff --git a/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs b/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs
+new file mode 100644
+index 0000000..4707cca
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs
+@@ -0,0 +1,206 @@
++using FastFrame.Database;
++using FastFrame.Entity.Metadata;
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Interface;
++using FastFrame.Infrastructure.Module;
++using FastFrame.Infrastructure.Permission;
++using FastFrame.Metadata;
++using Microsoft.AspNetCore.Mvc;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.DependencyInjection;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++
++namespace FastFrame.WebHost.Controllers.Studio
++{
++    /// <summary>
++    /// 元数据覆盖层最小保存端点(本期不做设计器UI)
++    /// </summary>
++    [ApiController]
++    [Route("api/studio/metadata")]
++    public class StudioMetadataController(IServiceProvider loader, IMetadataResolver resolver) : ControllerBase
++    {
++        /// <summary>
++        /// 保存模块/字段的展示属性覆盖
++        /// </summary>
++        /// <param name="module">模块名</param>
++        /// <param name="input">覆盖内容</param>
++        /// <returns></returns>
++        [HttpPatch("{module}")]
++        [Permission("Update", "维护元数据")]
++        public async Task<IActionResult> Patch(string module, [FromBody] MetadataPatchInput input)
++        {
++            if (input == null)
++                throw new MsgException("参数不能为空");
++
++            if (!TypeManger.TryGetType(module, out var type))
++                throw new MsgException($"模块{module}不存在");
++
++            var moduleName = type.Name;
++            var currUserId = loader.GetService<IApplicationSession>()?.CurrUser?.Id;
++
++            /*覆盖层固定维护全局行(Tenant_Id=null)：
++              直接使用DbContext，避免仓储的租户自动条件导致全局行查不到而重复插入*/
++            var dataBase = loader.GetService<DataBase>()
++                ?? throw new MsgException("无法获取数据库上下文");
++
++            var moduleEntity = await dataBase.Set<ModuleMeta>()
++                .FirstOrDefaultAsync(v => v.ModuleName == moduleName && v.Tenant_Id == null);
++
++            if (moduleEntity == null)
++            {
++                moduleEntity = new ModuleMeta
++                {
++                    ModuleName = moduleName,
++                    Tenant_Id = null,
++                    Create_User_Id = currUserId
++                };
++                dataBase.Set<ModuleMeta>().Add(moduleEntity);
++            }
++
++            if (input.Description != null)
++                moduleEntity.Description = input.Description;
++            if (input.IsTree.HasValue)
++                moduleEntity.IsTree = input.IsTree;
++            if (input.AllowImport.HasValue)
++                moduleEntity.AllowImport = input.AllowImport;
++
++            moduleEntity.ModifyTime = DateTime.Now;
++            moduleEntity.Modify_User_Id = currUserId;
++
++            foreach (var fieldInput in input.Fields ?? [])
++            {
++                if (fieldInput == null || fieldInput.FieldName.IsNullOrWhiteSpace())
++                    continue;
++
++                var field = await dataBase.Set<FieldMeta>()
++                    .FirstOrDefaultAsync(v => v.ModuleName == moduleName &&
++                                              v.FieldName == fieldInput.FieldName &&
++                                              v.Tenant_Id == null);
++
++                if (field == null)
++                {
++                    field = new FieldMeta
++                    {
++                        ModuleName = moduleName,
++                        FieldName = fieldInput.FieldName,
++                        Tenant_Id = null,
++                        Create_User_Id = currUserId
++                    };
++                    dataBase.Set<FieldMeta>().Add(field);
++                }
++
++                field.DataType = fieldInput.DataType ?? field.DataType;
++                field.Widget = fieldInput.Widget ?? field.Widget;
++                field.PropsJson = fieldInput.PropsJson ?? field.PropsJson;
++                field.Hide = fieldInput.Hide ?? field.Hide;
++                field.Readonly = fieldInput.Readonly ?? field.Readonly;
++                field.IsRequired = fieldInput.IsRequired ?? field.IsRequired;
++                field.OrderVal = fieldInput.OrderVal ?? field.OrderVal;
++                field.Description = fieldInput.Description ?? field.Description;
++                field.Permission = fieldInput.Permission ?? field.Permission;
++                field.ExtJson = fieldInput.ExtJson ?? field.ExtJson;
++                field.ModifyTime = DateTime.Now;
++                field.Modify_User_Id = currUserId;
++            }
++
++            foreach (var ruleInput in input.Rules ?? [])
++            {
++                if (ruleInput == null || ruleInput.FieldName.IsNullOrWhiteSpace() || ruleInput.RuleName.IsNullOrWhiteSpace())
++                    continue;
++
++                var rule = await dataBase.Set<FieldRuleMeta>()
++                    .FirstOrDefaultAsync(v => v.ModuleName == moduleName &&
++                                              v.FieldName == ruleInput.FieldName &&
++                                              v.RuleName == ruleInput.RuleName &&
++                                              v.Tenant_Id == null);
++
++                if (rule == null)
++                {
++                    rule = new FieldRuleMeta
++                    {
++                        ModuleName = moduleName,
++                        FieldName = ruleInput.FieldName,
++                        RuleName = ruleInput.RuleName,
++                        RuleParsJson = ruleInput.RuleParsJson,
++                        Message = ruleInput.Message,
++                        Tenant_Id = null,
++                        Create_User_Id = currUserId
++                    };
++                    dataBase.Set<FieldRuleMeta>().Add(rule);
++                }
++                else
++                {
++                    /*已存在的全局规则允许更新参数与提示*/
++                    if (ruleInput.RuleParsJson != null)
++                        rule.RuleParsJson = ruleInput.RuleParsJson;
++                    if (ruleInput.Message != null)
++                        rule.Message = ruleInput.Message;
++                }
++
++                rule.ModifyTime = DateTime.Now;
++                rule.Modify_User_Id = currUserId;
++            }
++
++            /*同一DbContext，一次提交覆盖全部变更*/
++            await dataBase.SaveChangesAsync();
++
++            /*保存后失效缓存，下一次读取拿到新版本*/
++            resolver.Invalidate(moduleName);
++            var meta = resolver.GetModuleStruts(moduleName);
++
++            return Ok(new
++            {
++                Module = moduleName,
++                meta?.Version
++            });
++        }
++    }
++
++    /// <summary>
++    /// 元数据覆盖保存入参
++    /// </summary>
++    public class MetadataPatchInput
++    {
++        public string Description { get; set; }
++
++        public bool? IsTree { get; set; }
++
++        public bool? AllowImport { get; set; }
++
++        public List<MetadataFieldPatchInput> Fields { get; set; } = [];
++
++        public List<MetadataRulePatchInput> Rules { get; set; } = [];
++    }
++
++    /// <summary>
++    /// 字段覆盖入参
++    /// </summary>
++    public class MetadataFieldPatchInput
++    {
++        public string FieldName { get; set; }
++        public string DataType { get; set; }
++        public string Widget { get; set; }
++        public string PropsJson { get; set; }
++        public string Hide { get; set; }
++        public string Readonly { get; set; }
++        public bool? IsRequired { get; set; }
++        public int? OrderVal { get; set; }
++        public string Description { get; set; }
++        public string Permission { get; set; }
++        public string ExtJson { get; set; }
++    }
++
++    /// <summary>
++    /// 规则覆盖入参
++    /// </summary>
++    public class MetadataRulePatchInput
++    {
++        public string FieldName { get; set; }
++        public string RuleName { get; set; }
++        public string RuleParsJson { get; set; }
++        public string Message { get; set; }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj b/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj
+index 9849aae..c6edf6f 100644
+--- a/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj
++++ b/src/api/FastFrame.WebHost/FastFrame.WebHost.csproj
+@@ -77,6 +77,7 @@
+ 		<ProjectReference Include="..\FastFrame.Infrastructure\FastFrame.Infrastructure.csproj" />
+ 		<ProjectReference Include="..\FastFrame.Repository\FastFrame.Repository.csproj" />
+ 		<ProjectReference Include="..\FastFrame.Application\FastFrame.Application.csproj" />
++		<ProjectReference Include="..\FastFrame.Metadata\FastFrame.Metadata.csproj" />
+ 	</ItemGroup>
+ 
+ 	<ItemGroup>
+diff --git a/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
+index 535b8a5..3ae0fd9 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
+@@ -1,8 +1,10 @@
+-﻿using FastFrame.Infrastructure;
++﻿using FastFrame.Application.Validation;
++using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.Module;
+ using Microsoft.AspNetCore.Http;
+ using Microsoft.Extensions.Logging;
+ using System;
++using System.Linq;
+ using System.Text;
+ using System.Threading.Tasks;
+ 
+@@ -36,6 +38,16 @@ namespace FastFrame.WebHost.Middleware
+                     Code = -2
+                 });
+             }
++            catch (ValidationException ex)
++            {
++                context.Response.StatusCode = 400;
++                await context.Response.WriteJsonAsync(new
++                {
++                    ex.Message,
++                    Code = -3,
++                    Errors = ex.Errors.Select(v => new { v.Field, v.Message })
++                });
++            }
+             catch (MsgException ex)
+             {
+                 context.Response.StatusCode = 400;
+diff --git a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+index 67ef162..ec8c5c3 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+@@ -90,6 +90,13 @@ namespace FastFrame.WebHost.Middleware
+                 var resource_name = groups["resource_name"].Value;
+ 
+                 var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(resource_id);
++                /*资源不存在或跨租户被拒绝时返回404，避免空引用导致500*/
++                if (resourceStreamInfo == null)
++                {
++                    await NotFound(context);
++                    return;
++                }
++
+                 var reader = resourceStreamInfo.GetResourceReader();
+                 if (!reader.Exists())
+                 {
+@@ -238,6 +245,12 @@ namespace FastFrame.WebHost.Middleware
+                 {
+                     var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(file_id);
+ 
++                    if (resourceStreamInfo == null)
++                    {
++                        await NotFound(context);
++                        return;
++                    }
++
+                     if (!resourceStreamInfo.GetResourceReader().TryGetLocalFileFullName(out var file_name))
+                     {
+                         await NotFound(context);
+diff --git a/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs
+new file mode 100644
+index 0000000..463fe2c
+--- /dev/null
++++ b/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs
+@@ -0,0 +1,23 @@
++using FastFrame.Infrastructure.Identity;
++using FastFrame.Infrastructure.Interface;
++using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.DependencyInjection;
++using System.Threading.Tasks;
++
++namespace FastFrame.WebHost.Middleware
++{
++    /// <summary>
++    /// 填充租户上下文(必须在AppSessionInitMiddleware之后)
++    /// </summary>
++    public class TenantContextMiddleware(RequestDelegate next)
++    {
++        public async Task Invoke(HttpContext context)
++        {
++            var tenantContext = context.RequestServices.GetService<ITenantContext>();
++            var appSession = context.RequestServices.GetService<IApplicationSession>();
++
++            using var scope = tenantContext?.Push(appSession?.Tenant_Id);
++            await next(context);
++        }
++    }
++}
+diff --git a/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs b/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
+index dddb97f..9694c8a 100644
+--- a/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/AppSessionProvider.cs
+@@ -15,13 +15,14 @@ namespace FastFrame.WebHost.Privder
+ {
+     public class AppSessionProvider(IHttpContextAccessor httpContextAccessor,
+                                     IMemoryCache memoryCache,
+-                                    IHostEnvironment hostEnvironment) : IApplicationSession
++                                    IHostEnvironment hostEnvironment,
++                                    ITenantContext tenantContext) : IApplicationSession
+     {
+         private Tenant tenant;
+ 
+         public ICurrUser CurrUser { get; private set; }
+ 
+-        public string Tenant_Id => tenant?.Tenant_Id;
++        public string Tenant_Id => tenantContext?.TenantId ?? tenant?.Tenant_Id;
+ 
+         public string ApplicationRootPath => hostEnvironment.IsProduction() ?
+                     hostEnvironment?.ContentRootPath ?? AppDomain.CurrentDomain.BaseDirectory :
+@@ -153,6 +154,9 @@ namespace FastFrame.WebHost.Privder
+             {
+                 tenant = new Tenant();
+             }
++
++            /*租户上下文由会话统一填充，非HTTP场景可通过Push/Set显式指定*/
++            tenantContext?.Set(tenant?.Tenant_Id);
+         }
+     }
+ }
+\ No newline at end of file
+diff --git a/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs b/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
+index 9c483a8..4591883 100644
+--- a/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/LocalResourceProvider.cs
+@@ -1,8 +1,11 @@
+ ﻿using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Identity;
+ using FastFrame.Infrastructure.Resource;
+ using FastFrame.WebHost.Middleware;
++using Microsoft.Extensions.Configuration;
+ using Microsoft.Extensions.Options;
+ using System;
++using System.Collections.Generic;
+ using System.IO;
+ using System.Runtime.InteropServices;
+ using System.Text.RegularExpressions;
+@@ -16,10 +19,16 @@ namespace FastFrame.WebHost.Privder
+     public class LocalResourceProvider : IResourceProvider
+     {
+         private readonly IOptionsMonitor<ResourceOption> option;
++        private readonly ITenantContext tenantContext;
++        private readonly bool tenantNamespaceEnabled;
+ 
+-        public LocalResourceProvider(IOptionsMonitor<ResourceOption> option)
++        public LocalResourceProvider(IOptionsMonitor<ResourceOption> option,
++                                     ITenantContext tenantContext,
++                                     IConfiguration configuration)
+         {
+             this.option = option;
++            this.tenantContext = tenantContext;
++            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
+         }
+ 
+ 
+@@ -32,23 +41,48 @@ namespace FastFrame.WebHost.Privder
+         public async Task<IResourceReader> ReadAsync(string relativelyPath)
+         {
+             await Task.CompletedTask;
+-            var path = GetFilePath(relativelyPath);
++            var path = GetReadFilePath(relativelyPath);
+             return new LocalResourceReader(path, relativelyPath);
+         }
+ 
++        /// <summary>
++        /// 读取路径双探：先新路径(带租户段)，不存在再回退旧路径(保证存量文件可读)
++        /// </summary>
++        private string GetReadFilePath(string relativelyPath)
++        {
++            var tenantId = tenantContext?.TenantId;
++            if (!tenantId.IsNullOrWhiteSpace() &&
++                !relativelyPath.IsNullOrWhiteSpace() &&
++                !relativelyPath.Replace("\\", "/").StartsWith($"{tenantId}/", StringComparison.OrdinalIgnoreCase))
++            {
++                var prefixedPath = GetFilePath(Path.Combine(tenantId, relativelyPath));
++                if (File.Exists(prefixedPath))
++                    return prefixedPath;
++            }
++
++            return GetFilePath(relativelyPath);
++        }
++
+         /// <summary>
+         /// 生成一个目录(相对路径)
+         /// </summary>
+         /// <returns></returns>
+         public string MakeDirectoryAsRelativelyPath()
+         {
++            var parts = new List<string>();
++
++            /*租户命名空间：开关关闭时落旧路径*/
++            var tenantId = tenantContext?.TenantId;
++            if (tenantNamespaceEnabled && !tenantId.IsNullOrWhiteSpace())
++                parts.Add(tenantId);
++
+             /*目录的相对路径*/
+-            var dir_relativelyPath = Path.Combine($"{DateTime.Now.Year}",
+-                                              $"{DateTime.Now.Month}",
+-                                              $"{DateTime.Now.Day}",
+-                                              IdGenerate.NetLongId().ToString());
++            parts.Add($"{DateTime.Now.Year}");
++            parts.Add($"{DateTime.Now.Month}");
++            parts.Add($"{DateTime.Now.Day}");
++            parts.Add(IdGenerate.NetLongId().ToString());
+ 
+-            return dir_relativelyPath;
++            return Path.Combine(parts.ToArray());
+         }
+ 
+         /// <summary>
+diff --git a/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs b/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs
+index 8cc4293..711fbab 100644
+--- a/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs
++++ b/src/api/FastFrame.WebHost/Privder/ModuleExportProvider.cs
+@@ -1,298 +1,44 @@
+-﻿using FastFrame.Entity;
+-using FastFrame.Infrastructure;
+-using FastFrame.Infrastructure.Interface;
+ using FastFrame.Infrastructure.Module;
+-using System;
++using FastFrame.Metadata;
+ using System.Collections.Generic;
+-using System.ComponentModel.DataAnnotations;
+-using System.Linq;
+-using System.Reflection;
+-using AspectCore.Extensions.Reflection;
+ 
+ namespace FastFrame.WebHost.Privder
+ {
+-    public class ModuleExportProvider : IModuleExportProvider
++    /// <summary>
++    /// 模块结构提供者：委派给元数据解析器(反射源 + 覆盖层)，接口签名不变
++    /// </summary>
++    public class ModuleExportProvider(IMetadataResolver resolver) : IModuleExportProvider
+     {
+-        private readonly IModuleDesProvider descriptionProvider;
+-        private readonly IApplicationSession appSessionProvider;
+-        private static readonly Dictionary<string, ModuleStruct> cacheModuleKvs = new();
+-        private static IEnumerable<KeyValuePair<string, string>> haveCheckModuleList = null;
+-        private static readonly object _lock = new();
+-
+-        public ModuleExportProvider(IModuleDesProvider descriptionProvider, IApplicationSession appSessionProvider)
+-        {
+-            this.descriptionProvider = descriptionProvider;
+-            this.appSessionProvider = appSessionProvider;
+-        }
+-
+         /// <summary>
+         /// 获取模块结构
+-        /// </summary>  
++        /// </summary>
+         public ModuleStruct GetModuleStruts(string name)
+         {
+-            name = name.ToLower();
+-            if (string.IsNullOrWhiteSpace(name))
+-            {
+-                return null;
+-            }
+-
+-            if (!TypeManger.TryGetType(name, out var type))
+-            {
+-                return null;
+-            }
+-
+-
+-
+-            if (!cacheModuleKvs.TryGetValue(name, out var @struct))
+-            {
+-                var fieldInfoStructs = new List<ModuleFieldStrut>();
+-
+-                foreach (var x in type.GetProperties())
+-                {
+-                    /*排除标志*/
+-                    if (TryGetAttribute<ExcludeAttribute>(x, out _))
+-                        continue;
+-
+-                    /*隐藏标记*/
+-                    TryGetAttribute<HideAttribute>(x, out var hideAttribute);
+-
+-                    /*只读标记*/
+-                    TryGetAttribute<ReadOnlyAttribute>(x, out var readOnlyAttribute);
+-
+-                    /*关联标记*/
+-                    TryGetAttribute<RelatedToAttribute>(x, out var relatedToAttribute);
+-
+-                    /*必填*/
+-                    TryGetAttribute<RequiredAttribute>(x, out var requiredAttribute);
+-
+-                    /*实际类型*/
+-                    var nullableType = T4Help.GetNullableType(x.PropertyType);
+-
+-                    /*长度*/
+-                    TryGetAttribute<StringLengthAttribute>(x, out var stringLengthAttribute);
+-
+-                    /*分组*/
+-                    TryGetAttribute<FormGroupAttribute>(x, out var formGroupAttribute);
+-
+-                    /*数据字典*/
+-                    TryGetAttribute<EnumItemAttribute>(x, out var enumItemAttribute);
+-
+-                    /*是否主要字段*/
+-                    TryGetAttribute<IsPrimaryFieldAttribute>(x, out var isPrimaryFieldAttribute);
+-
+-                    /*字段信息*/
+-                    if (relatedToAttribute?.RelatedType != null)
+-                    {
+-                        fieldInfoStructs.Add(new ModuleFieldStrut()
+-                        {
+-                            Name = x.Name.Replace("_Id", "_Value"),
+-                            Type = relatedToAttribute?.RelatedType == typeof(Entity.Basis.Resource) ? "File" : "String",
+-                            Description = descriptionProvider.GetPropertyDescription(x),
+-                            Hide = hideAttribute?.HideMark.ToString(),
+-                            Readonly = readOnlyAttribute?.ReadOnlyMark.ToString(),
+-                            Rules = GetRules(x),
+-                            Relate = relatedToAttribute.RelatedType.Name,
+-                            RelateKeyFieldName = x.Name,
+-                            RelateIsTree = typeof(ITreeEntity).IsAssignableFrom(relatedToAttribute.RelatedType),
+-                            Length = null,
+-                            EnumValues = Array.Empty<KeyValuePair<string, string>>(),
+-                            IsRequired = requiredAttribute != null,
+-                            GroupNames = formGroupAttribute?.GroupNames,
+-                            IsLink = isPrimaryFieldAttribute != null,
+-                            EnumItemInfo = null
+-                        });
+-
+-                    }
+-                    else
+-                    {
+-                        var type_is_array = nullableType != typeof(string) && 
+-                            nullableType
+-                            .GetInterfaces()
+-                            .Any(v => v.IsGenericType && v.GetGenericTypeDefinition() == typeof(IEnumerable<>)); 
+-
+-                         if (nullableType!=typeof(string) && 
+-                            !type_is_array &&
+-                            nullableType.IsGenericType &&
+-                            nullableType.IsInterface &&
+-                            nullableType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+-                        {
+-                            type_is_array = true;
+-                        }
+-
+-
+-
+-                        fieldInfoStructs.Add(new ModuleFieldStrut()
+-                        {
+-                            Name = x.Name,
+-                            Type = type_is_array ? "Array" : nullableType.Name,
+-                            Description = descriptionProvider.GetPropertyDescription(x),
+-                            Hide = hideAttribute?.HideMark.ToString(),
+-                            Readonly = readOnlyAttribute?.ReadOnlyMark.ToString(),
+-                            Rules = GetRules(x),
+-                            Relate = null,
+-                            RelateIsTree = false,
+-                            RelateKeyFieldName = x.Name,
+-                            Length = stringLengthAttribute?.MaximumLength,
+-                            EnumValues = GetEnumValues(nullableType),
+-                            IsRequired = requiredAttribute != null,
+-                            GroupNames = formGroupAttribute?.GroupNames,
+-                            IsLink = isPrimaryFieldAttribute != null,
+-                            EnumItemInfo = enumItemAttribute == null ? null : (int)enumItemAttribute.Name
+-                        });
+-                    }
+-                }
+-
+-
+-
+-
+-                /*模块信息*/
+-                @struct = new ModuleStruct()
+-                {
+-                    Name = type.Name,
+-                    Form = null,
+-                    Description = descriptionProvider.GetClassDescription(type),
+-                    FieldInfoStruts = fieldInfoStructs,
+-                    IsTree = typeof(ITreeEntity).IsAssignableFrom(type),
+-                    HasManage = typeof(IHasManage).IsAssignableFrom(type),
+-                    HasFiles = typeof(IHaveMultiFile).IsAssignableFrom(type),
+-                    HaveCheck = typeof(IHaveCheck).IsAssignableFrom(type),
+-                    HaveNumber = typeof(IHaveNumber).IsAssignableFrom(type),
+-                };
+-
+-                cacheModuleKvs.Add(name, @struct);
+-            }
+-
+-            var instance = Activator.CreateInstance(type);
+-
+-            if (instance is IHasManage hasManage)
+-            {
+-                var curr = appSessionProvider.CurrUser;
+-                hasManage.Create_User_Id = curr?.Id;
+-                hasManage.CreateTime = DateTime.Now;
+-                hasManage.Modify_User_Id = curr?.Id;
+-                hasManage.ModifyTime = DateTime.Now;
+-            }
+-
+-            if (instance is IHaveNumber haveNumber)
+-                haveNumber.SetNumber("保存时自动生成");
+-
+-            var dic = instance
+-                .GetType()
+-                .GetProperties()
+-                .ToDictionary(
+-                    v => v.Name,
+-                    v => v.GetReflector().GetValue(instance)
+-                );
+-
+-            foreach (var item in @struct.FieldInfoStruts)
+-                if (!dic.ContainsKey(item.Name))
+-                    dic.Add(item.Name, null);
+-
+-
+-            @struct.Form = dic;
+-
+-
+-            return @struct;
++            return resolver.GetModuleStruts(name);
+         }
+ 
+         /// <summary>
+         /// 需要审核的模块
+         /// </summary>
+-        /// <returns></returns>
+         public IEnumerable<KeyValuePair<string, string>> HaveCheckModuleList()
+         {
+-            lock (_lock)
+-            {
+-                var haveCheckType = typeof(IHaveCheck);
+-                if (haveCheckModuleList == null)
+-                    haveCheckModuleList = TypeManger.RegisterdTypes
+-                      .Where(v => haveCheckType.IsAssignableFrom(v) && v.IsClass && !v.IsAbstract)
+-                      .Select(v => new KeyValuePair<string, string>(v.Name, descriptionProvider.GetClassDescription(v)))
+-                      .Concat(cacheModuleKvs.Values.Where(v => v.HaveCheck).Select(v => new KeyValuePair<string, string>(v.Name, v.Description)))
+-                      .Distinct()
+-                      .ToList();
+-            }
+-            return haveCheckModuleList;
++            return resolver.HaveCheckModuleList();
+         }
+ 
+         /// <summary>
+         /// 需要编码的模块
+         /// </summary>
+-        /// <returns></returns>
+         public IEnumerable<KeyValuePair<string, string>> HaveNumberModuleList()
+         {
+-            lock (_lock)
+-            {
+-                var haveCheckType = typeof(IHaveNumber);
+-                if (haveCheckModuleList == null)
+-                    haveCheckModuleList = TypeManger.RegisterdTypes
+-                      .Where(v => haveCheckType.IsAssignableFrom(v) && v.IsClass && !v.IsAbstract)
+-                      .Select(v => new KeyValuePair<string, string>(v.Name, descriptionProvider.GetClassDescription(v)))
+-                      .Concat(cacheModuleKvs.Values.Where(v => v.HaveCheck).Select(v => new KeyValuePair<string, string>(v.Name, v.Description)))
+-                      .Distinct()
+-                      .ToList();
+-            }
+-            return haveCheckModuleList;
++            return resolver.HaveNumberModuleList();
+         }
+ 
+         /// <summary>
+-        /// 注册模块
++        /// 注册模块(覆盖语义)
+         /// </summary>
+-        /// <param name="moduleStructs"></param>
+         public void RegisterModule(params ModuleStruct[] moduleStructs)
+         {
+-            foreach (var item in moduleStructs)
+-            {
+-                cacheModuleKvs.Add(item.Name.ToLower(), item);
+-            }
+-        }
+-
+-        private IEnumerable<KeyValuePair<string, string>> GetEnumValues(Type type)
+-        {
+-            if (type.IsArray)
+-                type = type.GetElementType();
+-
+-            type = T4Help.GetNullableType(type);
+-
+-            if (!type.IsEnum)
+-                return null;
+-
+-            return Enum
+-                 .GetNames(type)
+-                 .Select(item => new KeyValuePair<string, string>(item, descriptionProvider.GetEnumSummary(type, item)));
+-        }
+-
+-        private IEnumerable<ModuleFieldRule> GetRules(PropertyInfo prop)
+-        {
+-            if (TryGetAttribute<RequiredAttribute>(prop, out _))
+-                yield return new ModuleFieldRule("required");
+-
+-            if (TryGetAttribute<StringLengthAttribute>(prop, out var stringLengthAttribute))
+-                yield return new ModuleFieldRule("stringLength",
+-                    stringLengthAttribute.MinimumLength.ToString(),
+-                    stringLengthAttribute.MaximumLength.ToString());
+-
+-            if (TryGetAttribute<UniqueAttribute>(prop, out var uniqueAttribute))
+-                yield return new ModuleFieldRule("unique", new[] { prop.DeclaringType.Name }.Concat(uniqueAttribute.UniqueNames.Append(prop.Name)).ToArray());
+-
+-            if (TryGetAttribute<UniqueAttribute>(prop, out _))
+-                yield return new ModuleFieldRule($"is{T4Help.GetNullableType(prop.PropertyType).Name}");
+-        }
+-
+-        private bool TryGetAttribute<T>(PropertyInfo propertyInfo, out T attr) where T : Attribute
+-        {
+-            attr = propertyInfo.GetCustomAttribute<T>();
+-            if (attr != null)
+-                return true;
+-            return false;
+-        }
+-
+-        private bool TryGetAttribute<T>(Type type, out T attr) where T : Attribute
+-        {
+-            attr = type.GetCustomAttribute<T>();
+-            if (attr != null)
+-                return true;
+-            return false;
++            resolver.RegisterModule(moduleStructs);
+         }
+     }
+ }
+diff --git a/src/api/FastFrame.WebHost/Program.cs b/src/api/FastFrame.WebHost/Program.cs
+index 986e814..1c54375 100644
+--- a/src/api/FastFrame.WebHost/Program.cs
++++ b/src/api/FastFrame.WebHost/Program.cs
+@@ -1,8 +1,11 @@
+ ﻿global using AspectCore.Extensions.DependencyInjection;
+ using FastFrame.Application;
++using FastFrame.Application.Audit;
+ using FastFrame.Application.ExcelExport;
++using FastFrame.Application.Validation;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Audit;
+ using FastFrame.Infrastructure.Cache;
+ using FastFrame.Infrastructure.Client;
+ using FastFrame.Infrastructure.EventBus;
+@@ -15,6 +18,7 @@ using FastFrame.Infrastructure.Module;
+ using FastFrame.Infrastructure.Permission;
+ using FastFrame.Infrastructure.Resource;
+ using FastFrame.Infrastructure.RSAOperate;
++using FastFrame.Metadata;
+ using FastFrame.Repository;
+ using FastFrame.WebHost.Hubs;
+ using FastFrame.WebHost.Middleware;
+@@ -165,6 +169,15 @@ services
+     })
+     .AddScoped<IModuleExportProvider, ModuleExportProvider>()
+     .AddScoped<IApplicationSession, AppSessionProvider>()
++    /*[phase2] service registrations*/
++    .AddSingleton<ITenantContext, TenantContext>() /*[phase2-m6]*/
++    .AddSingleton<MetadataCache>() /*[phase2-m2]*/
++    .AddScoped<IModuleDefaultValueProvider, DefaultModuleDefaultValueProvider>() /*[phase2-m2]*/
++    .AddScoped<IMetadataProvider, ReflectionMetadataProvider>() /*[phase2-m2]*/
++    .AddScoped<IMetadataOverlayProvider, DbMetadataProvider>() /*[phase2-m2]*/
++    .AddScoped<IMetadataResolver, MetadataResolver>() /*[phase2-m2]*/
++    .AddScoped<IRuleEngine, RuleEngine>() /*[phase2-m3]*/
++    .AddScoped<IAuditWriter, AuditWriter>() /*[phase2-m4]*/
+     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
+     .AddScoped<IResourceProvider, LocalResourceProvider>()
+     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))
+@@ -339,6 +352,9 @@ app.UseSession();
+ /*初始化应用会话状态*/
+ app.UseMiddleware<AppSessionInitMiddleware>();
+ 
++/*[phase2-m6] 填充租户上下文(必须在会话初始化之后)*/
++app.UseMiddleware<TenantContextMiddleware>();
++
+ /*创建文件目录用于上传文件*/
+ var root_dir = new DirectoryInfo(Configuration.GetSection("ResourceOption:BasePath").Value);
+ if (!root_dir.Exists)
+diff --git a/src/api/FastFrame.WebHost/appsettings.json b/src/api/FastFrame.WebHost/appsettings.json
+index 3448afc..5a0583a 100644
+--- a/src/api/FastFrame.WebHost/appsettings.json
++++ b/src/api/FastFrame.WebHost/appsettings.json
+@@ -11,6 +11,21 @@
+     "FrameOptions": "DENY",
+     "EnforceHttps": false
+   },
++  "Feature": {
++    "MetaVersioning": true,
++    "MetaOverlay": false,
++    "ServerValidation": {
++      "Modules": []
++    },
++    "Audit": {
++      "Modules": []
++    },
++    "ExcelImport": {
++      "Enabled": false,
++      "Modules": []
++    },
++    "TenantNamespace": false
++  },
+   "ConnectionStrings": {
+     "Local_Mysql": "server=localhost;database=db_FastFrame;user=root;password=;port=3306;Allow User Variables=True",
+     "RedisConnection": "localhost,channelPrefix=f:,defaultDatabase=0"
+diff --git a/src/api/FastFrame.sln b/src/api/FastFrame.sln
+index e45d455..edb3fdf 100644
+--- a/src/api/FastFrame.sln
++++ b/src/api/FastFrame.sln
+@@ -34,44 +34,126 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution
+ 		FastFrame.WebHost\scripts.ps1 = FastFrame.WebHost\scripts.ps1
+ 	EndProjectSection
+ EndProject
++Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FastFrame.Metadata", "FastFrame.Metadata\FastFrame.Metadata.csproj", "{B3659555-41CB-48BC-9DF0-E6364CF02913}"
++EndProject
+ Global
+ 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+ 		Debug|Any CPU = Debug|Any CPU
++		Debug|x64 = Debug|x64
++		Debug|x86 = Debug|x86
+ 		Release|Any CPU = Release|Any CPU
++		Release|x64 = Release|x64
++		Release|x86 = Release|x86
+ 	EndGlobalSection
+ 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+ 		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Debug|x64.Build.0 = Debug|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Release|Any CPU.Build.0 = Release|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Release|x64.ActiveCfg = Release|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Release|x64.Build.0 = Release|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Release|x86.ActiveCfg = Release|Any CPU
++		{3A75262C-B979-4A64-A70E-16ECBAF5CC84}.Release|x86.Build.0 = Release|Any CPU
+ 		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Debug|x64.Build.0 = Debug|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Release|Any CPU.Build.0 = Release|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Release|x64.ActiveCfg = Release|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Release|x64.Build.0 = Release|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Release|x86.ActiveCfg = Release|Any CPU
++		{E34F668B-0398-4538-9F01-C7F8A5EE9FB6}.Release|x86.Build.0 = Release|Any CPU
+ 		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Debug|x64.Build.0 = Debug|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Release|Any CPU.Build.0 = Release|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Release|x64.ActiveCfg = Release|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Release|x64.Build.0 = Release|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Release|x86.ActiveCfg = Release|Any CPU
++		{B19E9C9A-E35F-45D9-8A2B-941387ECC892}.Release|x86.Build.0 = Release|Any CPU
+ 		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Debug|x64.Build.0 = Debug|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Release|Any CPU.Build.0 = Release|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Release|x64.ActiveCfg = Release|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Release|x64.Build.0 = Release|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Release|x86.ActiveCfg = Release|Any CPU
++		{A6A0AB4F-AA5B-40ED-8D09-D981DF4C645D}.Release|x86.Build.0 = Release|Any CPU
+ 		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Debug|x64.Build.0 = Debug|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Release|Any CPU.Build.0 = Release|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Release|x64.ActiveCfg = Release|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Release|x64.Build.0 = Release|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Release|x86.ActiveCfg = Release|Any CPU
++		{5C775ED6-4182-4471-AFF8-E12B3DF73F27}.Release|x86.Build.0 = Release|Any CPU
+ 		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Debug|x64.Build.0 = Debug|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Release|Any CPU.Build.0 = Release|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Release|x64.ActiveCfg = Release|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Release|x64.Build.0 = Release|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Release|x86.ActiveCfg = Release|Any CPU
++		{0BA0FF0C-ADF8-4FF3-98A6-5729C0CF8FDF}.Release|x86.Build.0 = Release|Any CPU
+ 		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Debug|x64.Build.0 = Debug|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Release|Any CPU.Build.0 = Release|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Release|x64.ActiveCfg = Release|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Release|x64.Build.0 = Release|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Release|x86.ActiveCfg = Release|Any CPU
++		{793E1492-50E8-47E3-9391-BFCE246F9B8F}.Release|x86.Build.0 = Release|Any CPU
+ 		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+ 		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Debug|x64.Build.0 = Debug|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Debug|x86.Build.0 = Debug|Any CPU
+ 		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Release|Any CPU.ActiveCfg = Release|Any CPU
+ 		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Release|Any CPU.Build.0 = Release|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Release|x64.ActiveCfg = Release|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Release|x64.Build.0 = Release|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Release|x86.ActiveCfg = Release|Any CPU
++		{4CFA85EB-510C-4FE9-B0D6-E50D5F187374}.Release|x86.Build.0 = Release|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Debug|Any CPU.Build.0 = Debug|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Debug|x64.ActiveCfg = Debug|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Debug|x64.Build.0 = Debug|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Debug|x86.ActiveCfg = Debug|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Debug|x86.Build.0 = Debug|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Release|Any CPU.ActiveCfg = Release|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Release|Any CPU.Build.0 = Release|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Release|x64.ActiveCfg = Release|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Release|x64.Build.0 = Release|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Release|x86.ActiveCfg = Release|Any CPU
++		{B3659555-41CB-48BC-9DF0-E6364CF02913}.Release|x86.Build.0 = Release|Any CPU
+ 	EndGlobalSection
+ 	GlobalSection(SolutionProperties) = preSolution
+ 		HideSolutionNode = FALSE

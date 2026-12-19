@@ -77,6 +77,16 @@ export const makeToolItems = function () {
     iconName: "mdi-export",
     action: this.exportList,
     group: 1,
+  },
+  {
+    title: "导入",
+    color: "primary",
+    name: "Import",
+    key: "import",
+    iconName: "mdi-import",
+    action: this.toImport,
+    visible: () => this.ModuleStrut.AllowImport,
+    group: 1,
   }
   ]
 }
@@ -466,6 +476,11 @@ export const PageMethodsDefines = {
    * 导出
    */
   exportList: "exportList",
+
+  /**
+   * 导入
+   */
+  toImport: "toImport",
 
   /**
    * 关闭
@@ -928,6 +943,47 @@ export let pageMethods = {
     } finally {
       this.loading = false;
     }
+  }),
+  [PageMethodsDefines.toImport]: throttle(async function () {
+    const escapeHtml = value => String(value == null ? "" : value).replace(/[&<>"']/g, s => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[s]));
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.xlsx';
+    input.onchange = async () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        return;
+      }
+      this.loading = true;
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await this.$http({
+          method: 'post',
+          url: `/api/Import/Upload?module=${this.name}`,
+          data: form
+        });
+        const errors = (res.Errors || []).slice(0, 10);
+        let content = `共${res.Total}行，成功${res.Success}行，失败${res.Failed}行`;
+        if (errors.length > 0) {
+          content += '<br/>' + errors
+            .map(v => `第${escapeHtml(v.Row)}行 ${escapeHtml(v.Field)}：${escapeHtml(v.Message)}`)
+            .join('<br/>');
+        }
+        await message.alert({ title: '导入结果', content });
+        if (res.Success > 0) {
+          this.loadList();
+        }
+      } catch (error) {
+        window.console.error(error);
+      } finally {
+        this.loading = false;
+      }
+    };
+    input.click();
   }),
   [PageMethodsDefines.close]() {
     console.log(1);

@@ -2,6 +2,7 @@
 using FastFrame.Application;
 using FastFrame.Application.Audit;
 using FastFrame.Application.ExcelExport;
+using FastFrame.Application.ExcelImport;
 using FastFrame.Application.Validation;
 using FastFrame.Entity;
 using FastFrame.Infrastructure;
@@ -178,6 +179,7 @@ services
     .AddScoped<IMetadataResolver, MetadataResolver>() /*[phase2-m2]*/
     .AddScoped<IRuleEngine, RuleEngine>() /*[phase2-m3]*/
     .AddScoped<IAuditWriter, AuditWriter>() /*[phase2-m4]*/
+    .AddScoped<IImportProvider, ExcelImportProvider>() /*[phase2-m5]*/
     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
     .AddScoped<IResourceProvider, LocalResourceProvider>()
     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))

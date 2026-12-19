@@ -14,11 +14,10 @@
           v-model="editInputVisible"
           v-if="!readonly && editabled"
         >
-          <template v-slot:activator="{ on, attrs }">
+          <template v-slot:activator="{ props: activatorProps }">
             <i
               class="ww_icon ww_approvalFlowIcon_Editable"
-              v-bind="attrs"
-              v-on="on"
+              v-bind="activatorProps"
             ></i>
           </template>
           <v-card>
@@ -30,22 +29,21 @@
               ></v-text-field>
             </v-card-text>
             <v-card-actions>
-              <v-btn small text @click="editInputVisible = false">
+              <v-btn size="small" variant="text" @click="editInputVisible = false">
                 取消
               </v-btn>
               <v-spacer></v-spacer>
-              <v-btn color="p" small text @click="handleTitleInput">确认</v-btn>
+              <v-btn color="p" size="small" variant="text" @click="handleTitleInput">确认</v-btn>
             </v-card-actions>
           </v-card>
         </v-menu>
       </span>
       <span class="node-title-operate" style="flex-grow: 1;">
         <v-menu v-if="!readonly && editabled" offset-y class="node-title-delete" v-model="delMenuVisible">
-          <template v-slot:activator="{ on, attrs }">
+          <template v-slot:activator="{ props: activatorProps }">
             <i
               class="ww_icon ww_approvalFlowIcon_Close"
-              v-bind="attrs"
-              v-on="on"
+              v-bind="activatorProps"
             ></i>
           </template>
           <v-card>
@@ -54,11 +52,11 @@
               <v-spacer></v-spacer>
             </v-card-text>
             <v-card-actions>
-              <v-btn small text @click="delMenuVisible = false">
+              <v-btn size="small" variant="text" @click="delMenuVisible = false">
                 取消
               </v-btn>
               <v-spacer></v-spacer>
-              <v-btn color="p" small text @click="$emit('remove-node')"
+              <v-btn color="p" size="small" variant="text" @click="$emit('remove-node')"
                 >确认</v-btn
               >
             </v-card-actions>
@@ -69,7 +67,7 @@
     <div class="content">
       <div class="content-text">
         <div>
-          <div class="content-text-default">{{ text | substring(17)}}</div>
+          <div class="content-text-default">{{ $substring(text, 17) }}</div>
         </div>
       </div>
       <i v-if="!readonly && editabled" class="ww_commonImg ww_commonImg_PageNavArrowRightDisabled"></i>

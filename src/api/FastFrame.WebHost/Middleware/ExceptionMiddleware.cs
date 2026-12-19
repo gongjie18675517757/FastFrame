@@ -58,24 +58,12 @@ namespace FastFrame.WebHost.Middleware
             catch (Exception ex)
             {
                 context.Response.StatusCode = 500;
-
-#if DEBUG
                 await context.Response.WriteJsonAsync(new
                 {
                     Message = "出现了点小问题啦。。请联系管理员。。",
                     Code = -1,
                     log_id
                 });
-
-#else
-                await context.Response.WriteJsonAsync(new
-                {
-                    ex.Message,
-                    ex.StackTrace,
-                    Code = -1,
-                    log_id
-                });
-#endif
                 logger.LogError(ex, $"log_id:{log_id},{ex.Message}");
             }
         }

@@ -154,6 +154,9 @@ namespace FastFrame.Application
         {
             var query = BuildViewModelList();
 
+            page_index = page_index <= 0 ? 1 : page_index;
+            page_size = page_size <= 0 ? 10 : Math.Min(page_size, Pagination.MaxPageSize);
+
             var list = query
                .Where(v => kw == null || v.Value.Contains(kw))
                .OrderByDescending(v => v.Value)
@@ -367,6 +370,20 @@ namespace FastFrame.Application
             => Task.CompletedTask;
 
         /// <summary>
+        /// 映射后处理(入参已写入实体)
+        /// </summary>
+        /// <remarks>
+        /// 映射会无条件覆盖同类型属性，入参为空的字段会把库中原值冲掉；
+        /// 需要保留原值的字段由子类在此用 <paramref name="prev"/> 恢复
+        /// </remarks>
+        /// <param name="entity">已映射的实体</param>
+        /// <param name="prev">映射前的实体快照</param>
+        /// <param name="input">入参</param>
+        protected virtual void OnAfterUpdateMap(TEntity entity, TEntity prev, TDto input)
+        {
+        }
+
+        /// <summary>
         /// 更新
         /// </summary>  
         public virtual async Task UpdateAsync(TDto input)
@@ -385,6 +402,10 @@ namespace FastFrame.Application
             }
 
             input.MapSet(entity);
+
+            /*入参的空值会把库中原值覆盖掉，子类可在此恢复不允许被覆盖的字段*/
+            OnAfterUpdateMap(entity, prev, input);
+
             await OnUpdateing(input, entity);
 
             await repository.UpdateAsync(entity);

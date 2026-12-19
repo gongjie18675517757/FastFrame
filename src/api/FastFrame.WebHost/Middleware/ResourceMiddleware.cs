@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using FastFrame.Infrastructure;
+using FastFrame.Infrastructure.Interface;
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using System;
@@ -32,6 +33,21 @@ namespace FastFrame.WebHost.Middleware
         private readonly FileExtensionContentTypeProvider provider = new();
         private static readonly string[] value = ["public,max-age=31536000"];
 
+        /// <summary>
+        /// 分片上传最大分片数
+        /// </summary>
+        private const int MaxChunkFiles = 10000;
+
+        /// <summary>
+        /// 合并锁重试次数
+        /// </summary>
+        private const int LockRetryCount = 30;
+
+        /// <summary>
+        /// 合并锁重试间隔
+        /// </summary>
+        private static readonly TimeSpan LockRetryInterval = TimeSpan.FromMilliseconds(200);
+
         public async Task Invoke(HttpContext context)
         {
             var path = context.Request.Path;
@@ -39,7 +55,21 @@ namespace FastFrame.WebHost.Middleware
             bool has_download = downloadPathRegex.IsMatch(path.Value),
 
                 /*判断是否请求缩略图的请求*/
-                has_thumbnail = thumbnailPathRegex.IsMatch(path.Value);
+                has_thumbnail = thumbnailPathRegex.IsMatch(path.Value),
+
+                /*判断是否上传的请求*/
+                has_upload = path.HasValue && reqPathRegex.IsMatch(path.Value),
+
+                /*判断是否分片上传的请求*/
+                has_big_upload = path.HasValue && reqBigPathRegex.IsMatch(path.Value);
+
+            /*资源上传/下载必须登录，中间件注册在授权管线之前，只能在此自行取会话*/
+            if ((has_download || has_thumbnail || has_upload || has_big_upload) &&
+                context.RequestServices.GetService<IApplicationSession>()?.CurrUser == null)
+            {
+                await Unauthorized(context);
+                return;
+            }
 
             /*响应下载*/
             if (path.HasValue && (has_download || has_thumbnail))
@@ -127,9 +157,20 @@ namespace FastFrame.WebHost.Middleware
             }
 
             /*响应上传*/
-            if (path.HasValue && reqPathRegex.IsMatch(path.Value))
+            if (has_upload)
             {
                 var resourceStoreProvider = context.RequestServices.GetService<IResourceStoreProvider>();
+
+                /*先整体校验大小，避免超限时留下半个批次*/
+                foreach (var file in context.Request.Form.Files)
+                {
+                    if (file.Length > options.Value.FileSizeLimit)
+                    {
+                        await BidRequest(context, $"文件{file.FileName}超过单文件上限{options.Value.FileSizeLimit / 1024 / 1024}MB");
+                        return;
+                    }
+                }
+
                 var resultList = new List<IResourceInfo>();
                 foreach (var file in context.Request.Form.Files)
                 {
@@ -144,7 +185,7 @@ namespace FastFrame.WebHost.Middleware
             }
 
             /*响应大文件上传*/
-            if (path.HasValue && reqBigPathRegex.IsMatch(path.Value))
+            if (has_big_upload)
             {
                 /*文件的id*/
                 var file_id = reqBigPathRegex.Match(path.Value).Groups["file_id"].Value;
@@ -153,6 +194,11 @@ namespace FastFrame.WebHost.Middleware
                 if (context.Request.Method == HttpMethods.Post && file_id.IsNullOrWhiteSpace())
                 {
                     var fileMetadata = await context.Request.ReadFromJsonAsync<FileMetadata>();
+                    if (fileMetadata == null || fileMetadata.TotalChunkFiles <= 0 || fileMetadata.TotalChunkFiles > MaxChunkFiles)
+                    {
+                        await BidRequest(context, $"分片数量不合法，上限为{MaxChunkFiles}个");
+                        return;
+                    }
                     fileMetadata.ComplateIndexs = new bool[fileMetadata.TotalChunkFiles];
 
                     /*最终文件*/
@@ -224,7 +270,11 @@ namespace FastFrame.WebHost.Middleware
                     targetStream.Close();
 
                     /*更新文件各分片的上传状态*/
-                    await TryExistsComplateAndMergeFiles(file_id, dir_path, file_index, file_name);
+                    if (!await TryExistsComplateAndMergeFiles(file_id, dir_path, file_index, file_name, context.RequestAborted))
+                    {
+                        await ServiceUnavailable(context, "文件正在合并，请稍后重试");
+                        return;
+                    }
 
                     context.Response.StatusCode = 200;
                     return;
@@ -247,20 +297,23 @@ namespace FastFrame.WebHost.Middleware
         /// <param name="dir_path"></param>
         /// <param name="file_index"></param>
         /// <param name="dest_file_name"></param>
-        /// <returns></returns>
-        private async Task TryExistsComplateAndMergeFiles(string file_id, string dir_path, int file_index, string dest_file_name)
+        /// <param name="cancellationToken"></param>
+        /// <returns>是否取得合并锁</returns>
+        private async Task<bool> TryExistsComplateAndMergeFiles(string file_id, string dir_path, int file_index, string dest_file_name, CancellationToken cancellationToken)
         {
             FileMetadata metadata;
-            ILockHolder lockHolder;
+            ILockHolder lockHolder = null;
             var metadata_file = new FileInfo(Path.Combine(dir_path, "metadata.json"));
 
-            /*循环不断的获取锁*/
-            while (true)
+            /*有界重试获取锁，避免无限等待占住请求线程*/
+            for (var i = 0; i < LockRetryCount && lockHolder == null; i++)
             {
-                lockHolder = await lockFacatory.TryCreateLockAsync(file_id, TimeSpan.FromSeconds(2));
-                if (lockHolder != null)
-                    break;
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+                lockHolder = await lockFacatory.TryCreateLockAsync(file_id, LockRetryInterval);
             }
+            if (lockHolder == null)
+                return false;
 
             /*更新完成情况*/
             using (lockHolder)
@@ -273,7 +326,7 @@ namespace FastFrame.WebHost.Middleware
 
             /*检查是不是全部的分片都上传了*/
             if (metadata.ComplateIndexs.Any(v => !v))
-                return;
+                return true;
 
             /*合并分片文件到最终文件*/
             var source_files = metadata_file.Directory.GetFiles("*.chunk");
@@ -286,13 +339,11 @@ namespace FastFrame.WebHost.Middleware
                 var chunk_name = Path.Combine(dir_path, $"{i}.chunk");
                 using var read_stream = File.OpenRead(chunk_name);
 
-                while (true)
+                read_bytes = await read_stream.ReadAsync(buffer.AsMemory(0, 1024));
+                while (read_bytes > 0)
                 {
-                    read_bytes = await read_stream.ReadAsync(buffer.AsMemory(0, 1024));
-                    if (read_bytes == 0)
-                        break;
-
                     await write_stream.WriteAsync(buffer.AsMemory(0, read_bytes));
+                    read_bytes = await read_stream.ReadAsync(buffer.AsMemory(0, 1024));
                 }
             }
 
@@ -306,6 +357,7 @@ namespace FastFrame.WebHost.Middleware
                     throw new MsgException("MD5不相等！");
             }
 #endif
+            return true;
         }
 
         /// <summary>
@@ -339,6 +391,41 @@ namespace FastFrame.WebHost.Middleware
             await context.Response.WriteJsonAsync(new
             {
                 Code = 400,
+                Message = msg
+            });
+        }
+
+        /// <summary>
+        /// 响应401
+        /// </summary>
+        /// <param name="context"></param>
+        /// <returns></returns>
+        private static async Task Unauthorized(HttpContext context)
+        {
+            context.Response.StatusCode = 401;
+            context.Response.ContentType = "application/json";
+
+            await context.Response.WriteJsonAsync(new
+            {
+                Code = 401,
+                Message = "未登录"
+            });
+        }
+
+        /// <summary>
+        /// 响应503
+        /// </summary>
+        /// <param name="context"></param>
+        /// <param name="msg"></param>
+        /// <returns></returns>
+        private static async Task ServiceUnavailable(HttpContext context, string msg)
+        {
+            context.Response.StatusCode = 503;
+            context.Response.ContentType = "application/json";
+
+            await context.Response.WriteJsonAsync(new
+            {
+                Code = 503,
                 Message = msg
             });
         }
@@ -389,5 +476,10 @@ namespace FastFrame.WebHost.Middleware
         /// 不需要编码的文件类型
         /// </summary>
         public string UnwantedEncryptionFileNameRegex { get; set; }
+
+        /// <summary>
+        /// 单个上传文件的大小上限(字节)，默认10MB
+        /// </summary>
+        public long FileSizeLimit { get; set; } = 10485760;
     }
 }

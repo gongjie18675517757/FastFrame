@@ -3,55 +3,52 @@
     temporary
     right
     v-model="rightDrawer"
-    fixed
-    hide-overlay
-    app
   >
     <div id="appDrawer">
-      <v-toolbar color="primary darken-1" dark dense>
+      <v-toolbar color="primary darken-1" dark density="compact">
         <v-toolbar-title>设置</v-toolbar-title>
       </v-toolbar>
-      <vue-perfect-scrollbar
+      <ScrollArea
         class="drawer-menu--scroll"
         :settings="scrollSettings"
       >
         <v-container>
-          <v-layout column>
-            <v-flex>
+          <v-row class="flex-column">
+            <v-col>
               <div class="theme-options">
-                <v-subheader class="px-1 my-2">页面模式</v-subheader>
+                <v-list-subheader class="px-1 my-2">页面模式</v-list-subheader>
                 <v-divider></v-divider>
                 <div class="my-3">
                   <v-btn-toggle v-model="singlePageMode">
-                    <v-btn text :value="true">单页</v-btn>
-                    <v-btn text :value="false">多页签</v-btn>
+                    <v-btn variant="text" :value="true">单页</v-btn>
+                    <v-btn variant="text" :value="false">多页签</v-btn>
                   </v-btn-toggle>
                 </div>
               </div>
-              <div class="theme-options" v-if="!$vuetify.breakpoint.smAndDown">
-                <v-subheader class="px-1 my-2">表单展现模式</v-subheader>
+              <div class="theme-options" v-if="!$vuetify.display.smAndDown">
+                <v-list-subheader class="px-1 my-2">表单展现模式</v-list-subheader>
                 <v-divider></v-divider>
                 <div class="my-3">
                   <v-btn-toggle v-model="dialogMode">
-                    <v-btn text :value="true">弹窗模式</v-btn>
-                    <v-btn text :value="false">页面模式</v-btn>
+                    <v-btn variant="text" :value="true">弹窗模式</v-btn>
+                    <v-btn variant="text" :value="false">页面模式</v-btn>
                   </v-btn-toggle>
                 </div>
               </div>
               <div class="theme-options">
-                <v-subheader class="px-1 my-2">全局主题</v-subheader>
+                <v-list-subheader class="px-1 my-2">全局主题</v-list-subheader>
                 <v-divider></v-divider>
                 <div class="my-3">
                   <v-btn-toggle v-model="sideBarOption">
-                    <v-btn text value="dark">昏暗</v-btn>
-                    <v-btn text value="light">明亮</v-btn>
+                    <v-btn variant="text" value="dark">昏暗</v-btn>
+                    <v-btn variant="text" value="light">明亮</v-btn>
                   </v-btn-toggle>
                 </div>
               </div>
-              <v-subheader class="px-1 my-2">主题颜色</v-subheader>
+              <v-list-subheader class="px-1 my-2">主题颜色</v-list-subheader>
               <v-divider></v-divider>
               <div class="color-option">
-                <v-layout wrap>
+                <v-row>
                   <label
                     class="color-option--label flex xs6 pa-1"
                     v-for="(option, index) in themeColorOptions"
@@ -65,7 +62,7 @@
                     />
                     <span class="color-option--item bg">
                       <span class="overlay">
-                        <span class="material-icons">check</span>
+                        <span class="mdi mdi-check"></span>
                       </span>
                       <span
                         class="color-option--item--header sideNav"
@@ -81,23 +78,23 @@
                       ></span>
                     </span>
                   </label>
-                </v-layout>
+                </v-row>
               </div>
-            </v-flex>
-          </v-layout>
+            </v-col>
+          </v-row>
         </v-container>
-      </vue-perfect-scrollbar>
+      </ScrollArea>
     </div>
   </v-navigation-drawer>
 </template>
 
 <script>
-import colors from "vuetify/es5/util/colors";
-import VuePerfectScrollbar from "vue-perfect-scrollbar";
+import colors from "vuetify/util/colors";
+import ScrollArea from "@/components/ScrollArea.vue";
 
 export default {
   components: {
-    VuePerfectScrollbar,
+    ScrollArea,
   },
   props: {},
   data() {
@@ -231,11 +228,12 @@ export default {
   },
   watch: {
     themeColor(val) {
-      this.$vuetify.theme.themes.light.primary = this.colors[val].base;
-      this.$vuetify.theme.themes.dark.primary = this.colors[val].base;
+      const themes = this.$vuetify.theme.themes.value || this.$vuetify.theme.themes;
+      if (themes.light) themes.light.colors.primary = this.colors[val].base;
+      if (themes.dark) themes.dark.colors.primary = this.colors[val].base;
     },
     sideBarOption(val) {
-      this.$vuetify.theme.dark = val === "dark";
+      this.$vuetify.theme.change(val);
     },
   },
 };

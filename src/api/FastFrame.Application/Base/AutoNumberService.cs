@@ -56,7 +56,8 @@ namespace FastFrame.Application
                         .Select(expression)
                         .FirstOrDefaultAsync();
 
-                    if (super_code.IsNullOrWhiteSpace())
+                    /*父节点存在时按父编码独立序列，根节点共用模块序列*/
+                    if (!super_code.IsNullOrWhiteSpace())
                         typeName = $"{typeName}:{super_code}";
                 }
 

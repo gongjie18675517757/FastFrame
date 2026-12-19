@@ -26,7 +26,9 @@ using Microsoft.AspNetCore.Rewrite;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.OpenApi.Models;
+#if DEBUG
+using Microsoft.OpenApi;
+#endif
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 
@@ -79,14 +81,16 @@ services.Configure<IISServerOptions>(options =>
 {
     options.AutomaticAuthentication = false;
 });
+/*请求体上限：由配置驱动，默认40MB（4倍单文件上传上限）*/
+var maxRequestBodySize = Configuration.GetValue<long?>("ResourceOption:MaxRequestBodySize") ?? 41943040;
 services.Configure<KestrelServerOptions>(options =>
 {
-    options.Limits.MaxRequestBodySize = long.MaxValue;
+    options.Limits.MaxRequestBodySize = maxRequestBodySize;
 });
 services.Configure<FormOptions>(x =>
 {
-    x.ValueLengthLimit = int.MaxValue;
-    x.MultipartBodyLengthLimit = int.MaxValue; // In case of multipart
+    x.ValueLengthLimit = (int)maxRequestBodySize;
+    x.MultipartBodyLengthLimit = maxRequestBodySize; // In case of multipart
 });
 
 
@@ -149,16 +153,10 @@ services
     .AddHttpContextAccessor()
     .AddDbContextPool<FastFrame.Database.DataBase>(o =>
     {
-        o.EnableDetailedErrors();
-        o.EnableSensitiveDataLogging();
+        o.EnableDetailedErrors(builder.Environment.IsDevelopment());
+        o.EnableSensitiveDataLogging(builder.Environment.IsDevelopment());
         var conn_str = Configuration.GetConnectionString(ConnectionName);
-        o.UseMySql(conn_str,
-                   ServerVersion
-#if DEBUG
-                    .Parse("5.6.40"),
-#else
-                    .Parse("8.0.28"), 
-#endif 
+        o.UseMySQL(conn_str,
                    opt =>
                     {
                         opt.CommandTimeout(60);
@@ -219,7 +217,7 @@ var areas = typeof(Program)
 #if DEBUG
 services.AddSwaggerGen(options =>
 {
-    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
     {
         Title = "接口文档",
         Version = "v1",
@@ -242,7 +240,7 @@ services.AddSwaggerGen(options =>
 
     foreach (var item in areas)
     {
-        options.SwaggerDoc(item.name, new Microsoft.OpenApi.Models.OpenApiInfo
+        options.SwaggerDoc(item.name, new Microsoft.OpenApi.OpenApiInfo
         {
             Title = item.text,
             Version = "v1",
@@ -261,25 +259,19 @@ services.AddSwaggerGen(options =>
         return true;
     });
 
-    options.AddSecurityDefinition(ConstValuePool.Token_Name, new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    options.AddSecurityDefinition(ConstValuePool.Token_Name, new OpenApiSecurityScheme
     {
         Description = "登录后返回的token",
         Name = ConstValuePool.Token_Name,
-        In = Microsoft.OpenApi.Models.ParameterLocation.Header,
+        In = ParameterLocation.Header,
         Scheme = "Scheme",
+        Type = SecuritySchemeType.ApiKey,
 
     });
-    options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement() {
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement() {
         {
-            new OpenApiSecurityScheme
-            {
-                Reference=new OpenApiReference
-                {
-                    Type=ReferenceType.SecurityScheme,
-                    Id=ConstValuePool.Token_Name
-                }
-            },
-            Array.Empty<string>()
+            new OpenApiSecuritySchemeReference(ConstValuePool.Token_Name, document),
+            []
         }
     });
 });
@@ -294,6 +286,21 @@ var applicationLifetime = app.Lifetime;
 if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
+}
+
+/*安全响应头：必须早于静态文件，保证静态资源与SPA首页都带头*/
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
+/*非开发环境启用HSTS*/
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+/*HTTPS强制跳转：TLS常在上游网关终止，默认关闭，按部署情况开启*/
+if (Configuration.GetValue<bool>("Security:EnforceHttps"))
+{
+    app.UseHttpsRedirection();
 }
 
 #if DEBUG
@@ -346,6 +353,10 @@ app.MapGet("/a/b/{c}", (int c) =>
 app.UseMiddleware<ResourceMiddleware>();
 
 /*将资源暴露出去*/
+var inlineFileExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".pdf"
+};
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(root_dir.FullName),
@@ -353,6 +364,13 @@ app.UseStaticFiles(new StaticFileOptions
     ServeUnknownFileTypes = true,
     DefaultContentType = "application/octet-stream",
     HttpsCompression = Microsoft.AspNetCore.Http.Features.HttpsCompressionMode.Default,
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        /*非内联白名单的类型一律强制下载，避免同源执行脚本*/
+        if (!inlineFileExtensions.Contains(Path.GetExtension(ctx.File.Name)))
+            ctx.Context.Response.Headers.ContentDisposition = "attachment; filename*=UTF-8''" + Uri.EscapeDataString(ctx.File.Name);
+    }
 });
 
 /*异步处理中间件*/
@@ -370,7 +388,16 @@ app.UseMiddleware<PermissionMiddleware>();
 /*注册终结点*/
 app.MapHub<MessageHub>("/hub/message");
 app.MapControllers();
-app.MapHangfireDashboard();
+app.MapHangfireDashboard("/hangfire", new DashboardOptions
+{
+    Authorization = [new HangfireDashboardAuthorizationFilter()]
+});
+
+/*SPA回退：深链刷新返回index.html，后端路径保持404*/
+app.MapFallback("/api/{**slug}", () => Results.StatusCode(404));
+app.MapFallback("/hub/{**slug}", () => Results.StatusCode(404));
+app.MapFallback("/files/{**slug}", () => Results.StatusCode(404));
+app.MapFallbackToFile("index.html");
 
 
 

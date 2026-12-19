@@ -36,19 +36,45 @@ namespace FastFrame.Application
             };
         }
 
+        /// <summary>
+        /// 排序字段白名单缓存(按类型)
+        /// </summary>
+        private static class SortProperties<T>
+        {
+            internal static readonly HashSet<string> Names =
+                typeof(T).GetProperties().Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
         public static IQueryable<T> DynamicSort<T>(this IQueryable<T> query, string name, string mode)
         {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                name = "Id";
-            }
-
+            /*排序字段与排序方式都来自客户端，必须按类型属性白名单过滤*/
+            var property_names = SortProperties<T>.Names;
             if (string.IsNullOrWhiteSpace(mode))
-            {
                 mode = "desc";
+            mode = mode.ToLower() == "asc" ? "asc" : "desc";
+
+            var sorts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                foreach (var item in name.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = item.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 0 || !property_names.TryGetValue(parts[0], out var property_name))
+                        continue;
+
+                    var sort_mode = parts.Length > 1 && parts[1].ToLower() == "asc" ? "asc" : mode;
+                    sorts.Add($"{property_name} {sort_mode}");
+                }
             }
 
-            return query.OrderBy($"{name} {mode}");
+            if (sorts.Count == 0)
+            {
+                if (!property_names.TryGetValue("Id", out var id_name))
+                    return query;
+                sorts.Add($"{id_name} desc");
+            }
+
+            return query.OrderBy(string.Join(",", sorts));
         }
 
         public static IQueryable<T> DynamicQuery<T>(this IQueryable<T> query, params IQueryFilter<T>[] filters)
@@ -121,6 +147,12 @@ namespace FastFrame.Application
         private static Expression<Func<TQueryModel, bool>> DefaultPredicate => v => true;
 
         /// <summary>
+        /// 支持的比较方式白名单
+        /// </summary>
+        private static readonly HashSet<string> compareWhitelist =
+            new(["$", "in", "!in", "==", "!=", ">", ">=", "<", "<=", "like"], StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
         /// 返回多级属性
         /// </summary>
         /// <param name="type"></param>
@@ -152,10 +184,18 @@ namespace FastFrame.Application
                 compare.IsNullOrWhiteSpace())
                 return DefaultPredicate;
 
+            /*比较方式白名单，防止拼接任意表达式片段*/
+            if (!compareWhitelist.Contains(compare))
+                throw new MsgException("查询条件不合法");
+
             var conds = name.Split(";,".ToArray(), StringSplitOptions.RemoveEmptyEntries);
 
             if (!conds.Any())
                 return DefaultPredicate;
+
+            /*字段必须是实体的可读属性(支持A.B多级)，否则拒绝*/
+            if (conds.Any(v => GetPropertyInfoByNames(typeof(TQueryModel), v) == null))
+                throw new MsgException("查询条件不合法");
 
             var rIndex = 0;
             var queryStr = string.Empty;

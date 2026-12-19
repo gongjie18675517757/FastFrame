@@ -1,5 +1,5 @@
 <template>
-  <v-card tile>
+  <v-card rounded="0">
     <v-card-text>
 
     </v-card-text>

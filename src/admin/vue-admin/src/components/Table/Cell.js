@@ -1,9 +1,9 @@
-import { convertHtmlToText, getValue, makeVueContext } from "../..//utils";
+import { convertHtmlToText, getValue } from "../../utils";
+import h from "../../utils/render";
 import { getDownLoadPath } from "../../config";
 import store from "../../store";
 import { existsIsImage } from "../../utils/fileIcons";
 export default {
-    functional: true,
     props: {
         info: {
             type: Object,
@@ -15,10 +15,8 @@ export default {
         },
     },
 
-    render(h, context) {
-        const { props: attrs } =
-            context || makeVueContext.call(this, { inject: [] });
-        const { info, props } = attrs;
+    render() {
+        const { info, props } = this;
         const { EnumItemInfo, EnumValues, renderFunc, RelateKeyFieldName } = info;
 
         /**

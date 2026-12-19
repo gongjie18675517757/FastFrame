@@ -15,7 +15,7 @@ namespace FastFrame.CodeGenerate.Build
     {
         public override string BuildName => "DTO";
 
-        public override string TargetPath => $"{SolutionDir}\\FastFrame.Application";
+        public override string TargetPath => Path.Combine(SolutionDir, "FastFrame.Application");
 
 
         public override IEnumerable<TargetInfo> GetTargetInfoList()
@@ -67,7 +67,7 @@ namespace FastFrame.CodeGenerate.Build
                                 //.Concat(typeof(ITreeEntity).IsAssignableFrom(type) ? new[] { "ITreeModel" } : Array.Empty<string>())
                                 .Concat(typeof(IHaveCheck).IsAssignableFrom(type) ? ["IHaveCheckModel"] : Array.Empty<string>())
                                 ,
-                Path = $"{TargetPath}\\{areaNameSpace}\\{type.Name}\\Dto\\{type.Name}Dto.template.cs",
+                Path = Path.Combine(TargetPath, areaNameSpace, type.Name, "Dto", $"{type.Name}Dto.template.cs"),
                 CategoryName = "class",
                 PropInfos = GetPropInfos(type),
                 AttrInfos = Array.Empty<AttrInfo>() /*attrs*/
@@ -127,22 +127,28 @@ namespace FastFrame.CodeGenerate.Build
 
                 if (is_range_end_value)
                 {
-                    var type_name = $"ValueRange<{T4Help.GetTypeName(T4Help.GetNullableType(item.PropertyType))}>";
-                    yield return new PropInfo()
+                    var range_name = item.Name.Replace("End", "");
+
+                    /*区间属性的名称与实体自身的属性重名时，保留实体属性，不再生成区间属性，避免生成重复成员*/
+                    if (!props.Any(v => v.Name == range_name))
                     {
-                        Summary = summary.Replace("止", ""),
-                        AttrInfos = GetAttrInfos(item),
-                        TypeName = type_name,
-                        Name = item.Name.Replace("End", ""),
-                        DefaultValue = defaultValue,
-                        GetCodeBlock = [
-                                $"return new {type_name}({props[i - 1].Name},{item.Name});"
-                            ],
-                        SetCodeBlock = [
-                            $"{props[i - 1].Name}=value.BeginValue;",
-                            $"{item.Name}=value.EndValue;",
-                        ]
-                    };
+                        var type_name = $"ValueRange<{T4Help.GetTypeName(T4Help.GetNullableType(item.PropertyType))}>";
+                        yield return new PropInfo()
+                        {
+                            Summary = summary.Replace("止", ""),
+                            AttrInfos = GetAttrInfos(item),
+                            TypeName = type_name,
+                            Name = range_name,
+                            DefaultValue = defaultValue,
+                            GetCodeBlock = [
+                                    $"return new {type_name}({props[i - 1].Name},{item.Name});"
+                                ],
+                            SetCodeBlock = [
+                                $"{props[i - 1].Name}=value.BeginValue;",
+                                $"{item.Name}=value.EndValue;",
+                            ]
+                        };
+                    }
                 }
 
                 if (TryGetAttribute<RelatedToAttribute>(item, out var relatedToAttribute))

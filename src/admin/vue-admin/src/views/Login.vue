@@ -1,9 +1,9 @@
 <template>
-  <v-app id="login" class="primary">
+  <v-app id="login" class="bg-primary">
     <v-main>
       <v-container fluid fill-height>
-        <v-layout align-center justify-center>
-          <v-flex xs12 sm8 md4 lg4 xl3>
+        <v-row align-center justify-center>
+          <v-col cols="12" sm="8" md="4" lg="4" xl="3">
             <v-card class="elevation-1 pa-3">
               <v-card-text>
                 <div class="layout column align-center">
@@ -13,7 +13,7 @@
                     width="120"
                     height="120"
                   />
-                  <h1 class="flex my-4 primary--text">XXX管理平台</h1>
+                  <h1 class="flex my-4 text-primary">XXX管理平台</h1>
                 </div>
                 <v-form v-model="valid" lazy-validation ref="form">
                   <v-text-field
@@ -40,12 +40,11 @@
               </v-card-text>
               <v-card-actions>
                 <SlideVerififyVue :v="v" @success="login">
-                  <template v-slot:activator="{ attrs, on }">
+                  <template v-slot:activator="{ props: activatorProps }">
                     <v-btn
                       block
                       color="primary"
-                      v-bind="attrs"
-                      @click.stop="handleClick(on, $event)"
+                      @click.stop="handleClick(activatorProps, $event)"
                       :loading="loading"
                       >登陆</v-btn
                     >
@@ -54,11 +53,11 @@
               </v-card-actions>
               <v-card-actions>
                 <v-spacer></v-spacer>
-                <v-btn text small to="/regist">注册</v-btn>
+                <v-btn variant="text" size="small" to="/regist">注册</v-btn>
               </v-card-actions>
             </v-card>
-          </v-flex>
-        </v-layout>
+          </v-col>
+        </v-row>
       </v-container>
     </v-main>
   </v-app>
@@ -91,12 +90,14 @@ export default {
     verifying: false,
   }),
   methods: {
-    handleClick(on, e) {
-      if (!this.$refs.form.validate()) {
+    async handleClick(on, e) {
+      const valid = await this.$refs.form.validate();
+      if (!valid) {
         this.$message.toast.warning("请填写完整信息!");
         return;
       }
-      on.click(e);
+      if (on && on.onClick) on.onClick(e);
+      else if (on && on.click) on.click(e);
     },
     async login() {
       this.loading = true;

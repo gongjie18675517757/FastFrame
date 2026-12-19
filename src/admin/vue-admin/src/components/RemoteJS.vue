@@ -1,4 +1,5 @@
 <script>
+import h from "../utils/render";
 export default {
   props: {
     tag: {
@@ -10,7 +11,7 @@ export default {
       required: true,
     },
   },
-  render(h) {
+  render() {
     return h(this.tag, {
       attrs: {
         src: this.src,

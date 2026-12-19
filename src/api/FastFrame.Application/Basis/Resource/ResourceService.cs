@@ -5,6 +5,7 @@ using FastFrame.Infrastructure.Interface;
 using FastFrame.Infrastructure.Resource;
 using FastFrame.Repository;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using System;
 using System.IO;
 using System.Linq;
@@ -19,16 +20,19 @@ namespace FastFrame.Application.Basis
         private readonly ICacheProvider cacheProvider;
         private readonly IResourceProvider resourceProvider;
         private readonly IApplicationSession sessionProvider;
+        private readonly bool tenantNamespaceEnabled;
 
         public ResourceService(IRepository<Resource> resourceRepository,
                                ICacheProvider cacheProvider,
                                IResourceProvider resourceProvider,
-                               IApplicationSession sessionProvider)
+                               IApplicationSession sessionProvider,
+                               IConfiguration configuration)
         {
             this.resourceRepository = resourceRepository;
             this.cacheProvider = cacheProvider;
             this.resourceProvider = resourceProvider;
             this.sessionProvider = sessionProvider;
+            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
         }
 
 
@@ -37,8 +41,18 @@ namespace FastFrame.Application.Basis
             if (string.IsNullOrWhiteSpace(md5))
                 return null;
 
-            return await resourceRepository
-                        .Where(r => r.MD5 == md5)
+            IQueryable<Resource> query = resourceRepository.Where(r => r.MD5 == md5);
+
+            /*租户命名空间开启时，MD5去重限定在同租户内；关闭时保持原有跨租户复用行为*/
+            if (tenantNamespaceEnabled)
+            {
+                var tenantId = sessionProvider?.Tenant_Id;
+                query = tenantId.IsNullOrWhiteSpace()
+                            ? query.Where(r => r.Tenant_Id == null)
+                            : query.Where(r => r.Tenant_Id == tenantId);
+            }
+
+            return await query
                         .Select(r => r.Path)
                         .FirstOrDefaultAsync();
         }
@@ -54,6 +68,13 @@ namespace FastFrame.Application.Basis
                           .FirstOrDefaultAsync();
 
             if (info == null)
+                return null;
+
+            /*跨租户访问拒绝(历史 null 行仍按可读处理)*/
+            var currTenantId = sessionProvider?.Tenant_Id;
+            if (!currTenantId.IsNullOrWhiteSpace() &&
+                !info.Tenant_Id.IsNullOrWhiteSpace() &&
+                !string.Equals(info.Tenant_Id, currTenantId, StringComparison.Ordinal))
                 return null;
 
             await cacheProvider.SetAsync(resourceId, info, TimeSpan.FromDays(1));
@@ -105,6 +126,7 @@ namespace FastFrame.Application.Basis
                 MD5 = md5,
                 UploadTime = DateTime.Now,
                 Uploader_Id = curr?.Id,
+                Tenant_Id = sessionProvider.Tenant_Id,
                 Id = null
             });
 

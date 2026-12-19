@@ -15,13 +15,14 @@ namespace FastFrame.WebHost.Privder
 {
     public class AppSessionProvider(IHttpContextAccessor httpContextAccessor,
                                     IMemoryCache memoryCache,
-                                    IHostEnvironment hostEnvironment) : IApplicationSession
+                                    IHostEnvironment hostEnvironment,
+                                    ITenantContext tenantContext) : IApplicationSession
     {
         private Tenant tenant;
 
         public ICurrUser CurrUser { get; private set; }
 
-        public string Tenant_Id => tenant?.Tenant_Id;
+        public string Tenant_Id => tenantContext?.TenantId ?? tenant?.Tenant_Id;
 
         public string ApplicationRootPath => hostEnvironment.IsProduction() ?
                     hostEnvironment?.ContentRootPath ?? AppDomain.CurrentDomain.BaseDirectory :
@@ -153,6 +154,9 @@ namespace FastFrame.WebHost.Privder
             {
                 tenant = new Tenant();
             }
+
+            /*租户上下文由会话统一填充，非HTTP场景可通过Push/Set显式指定*/
+            tenantContext?.Set(tenant?.Tenant_Id);
         }
     }
 }

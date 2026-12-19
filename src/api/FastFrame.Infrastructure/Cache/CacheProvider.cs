@@ -1,6 +1,8 @@
 ﻿using FastFrame.Infrastructure;
 using FastFrame.Infrastructure.Cache;
+using FastFrame.Infrastructure.Identity;
 using FastFrame.Infrastructure.Lock;
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Threading.Tasks;
 
@@ -12,13 +14,19 @@ namespace FastFrame.Infrastructure.Cache
         private readonly StackExchange.Redis.ConnectionMultiplexer redisClient;
         private readonly int defaultDatabase;
         private readonly string prefix;
+        private readonly ITenantContext tenantContext;
+        private readonly bool tenantNamespaceEnabled;
 
-        public CacheProvider(StackExchange.Redis.ConnectionMultiplexer redisClient)
+        public CacheProvider(StackExchange.Redis.ConnectionMultiplexer redisClient,
+                             ITenantContext tenantContext,
+                             IConfiguration configuration)
         {
             this.redisClient = redisClient;
             var configurationOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisClient.Configuration);
             defaultDatabase = configurationOptions.DefaultDatabase ?? -1;
             prefix = configurationOptions.ChannelPrefix;
+            this.tenantContext = tenantContext;
+            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
         }
 
 
@@ -40,7 +48,14 @@ namespace FastFrame.Infrastructure.Cache
 
         private string ConvertKey(string key)
         {
-            return ConvertKey(key, prefix);
+            var converted = ConvertKey(key, prefix);
+
+            /*租户命名空间隔离：关闭时保持原有行为*/
+            if (!tenantNamespaceEnabled)
+                return converted;
+
+            var tenantId = tenantContext?.TenantId;
+            return $"{(tenantId.IsNullOrWhiteSpace() ? "global" : tenantId)}:{converted}";
         }
 
 

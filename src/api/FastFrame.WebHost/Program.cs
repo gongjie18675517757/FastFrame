@@ -165,6 +165,8 @@ services
     })
     .AddScoped<IModuleExportProvider, ModuleExportProvider>()
     .AddScoped<IApplicationSession, AppSessionProvider>()
+    /*[phase2] service registrations*/
+    .AddSingleton<ITenantContext, TenantContext>() /*[phase2-m6]*/
     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
     .AddScoped<IResourceProvider, LocalResourceProvider>()
     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))
@@ -338,6 +340,9 @@ app.UseSession();
 
 /*初始化应用会话状态*/
 app.UseMiddleware<AppSessionInitMiddleware>();
+
+/*[phase2-m6] 填充租户上下文(必须在会话初始化之后)*/
+app.UseMiddleware<TenantContextMiddleware>();
 
 /*创建文件目录用于上传文件*/
 var root_dir = new DirectoryInfo(Configuration.GetSection("ResourceOption:BasePath").Value);

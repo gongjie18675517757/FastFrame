@@ -243,6 +243,37 @@ index 0000000..04403fa
 +        }
 +    }
 +}
+diff --git a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+index 67ef162..ec8c5c3 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+@@ -90,6 +90,13 @@ namespace FastFrame.WebHost.Middleware
+                 var resource_name = groups["resource_name"].Value;
+ 
+                 var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(resource_id);
++                /*资源不存在或跨租户被拒绝时返回404，避免空引用导致500*/
++                if (resourceStreamInfo == null)
++                {
++                    await NotFound(context);
++                    return;
++                }
++
+                 var reader = resourceStreamInfo.GetResourceReader();
+                 if (!reader.Exists())
+                 {
+@@ -238,6 +245,12 @@ namespace FastFrame.WebHost.Middleware
+                 {
+                     var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(file_id);
+ 
++                    if (resourceStreamInfo == null)
++                    {
++                        await NotFound(context);
++                        return;
++                    }
++
+                     if (!resourceStreamInfo.GetResourceReader().TryGetLocalFileFullName(out var file_name))
+                     {
+                         await NotFound(context);
 diff --git a/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs
 new file mode 100644
 index 0000000..463fe2c

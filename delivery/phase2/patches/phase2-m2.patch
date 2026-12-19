@@ -273,7 +273,7 @@ index 0000000..62cd103
 +    }
 +}
 diff --git a/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
-index 6d09ac5..55ad841 100644
+index c69a111..663d488 100644
 --- a/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
 +++ b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
 @@ -34,9 +34,13 @@ namespace FastFrame.Infrastructure.Module
@@ -676,7 +676,7 @@ index 0000000..0ad53d8
 +}
 diff --git a/src/api/FastFrame.Metadata/MetadataResolver.cs b/src/api/FastFrame.Metadata/MetadataResolver.cs
 new file mode 100644
-index 0000000..61f35f1
+index 0000000..3df1dc7
 --- /dev/null
 +++ b/src/api/FastFrame.Metadata/MetadataResolver.cs
 @@ -0,0 +1,264 @@
@@ -874,7 +874,7 @@ index 0000000..61f35f1
 +
 +                var pars = Deserialize<string[]>(item.RuleParsJson) ?? Array.Empty<string>();
 +                field.Rules = (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
-+                                .Concat(new[] { new ModuleFieldRule(item.RuleName, pars) })
++                                .Concat(new[] { new ModuleFieldRule(item.RuleName, pars) { Message = item.Message } })
 +                                .ToList();
 +            }
 +
@@ -1150,17 +1150,17 @@ index 0000000..94f2ec0
 +}
 diff --git a/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs b/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs
 new file mode 100644
-index 0000000..747391f
+index 0000000..4707cca
 --- /dev/null
 +++ b/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,206 @@
++using FastFrame.Database;
 +using FastFrame.Entity.Metadata;
 +using FastFrame.Infrastructure;
 +using FastFrame.Infrastructure.Interface;
 +using FastFrame.Infrastructure.Module;
 +using FastFrame.Infrastructure.Permission;
 +using FastFrame.Metadata;
-+using FastFrame.Repository;
 +using Microsoft.AspNetCore.Mvc;
 +using Microsoft.EntityFrameworkCore;
 +using Microsoft.Extensions.DependencyInjection;
@@ -1197,18 +1197,23 @@ index 0000000..747391f
 +            var moduleName = type.Name;
 +            var currUserId = loader.GetService<IApplicationSession>()?.CurrUser?.Id;
 +
-+            var moduleRepo = loader.GetService<IRepository<ModuleMeta>>();
-+            var fieldRepo = loader.GetService<IRepository<FieldMeta>>();
-+            var ruleRepo = loader.GetService<IRepository<FieldRuleMeta>>();
++            /*覆盖层固定维护全局行(Tenant_Id=null)：
++              直接使用DbContext，避免仓储的租户自动条件导致全局行查不到而重复插入*/
++            var dataBase = loader.GetService<DataBase>()
++                ?? throw new MsgException("无法获取数据库上下文");
 +
-+            var moduleEntity = await moduleRepo
-+                .Where(v => v.ModuleName == moduleName && v.Tenant_Id == null)
-+                .FirstOrDefaultAsync();
++            var moduleEntity = await dataBase.Set<ModuleMeta>()
++                .FirstOrDefaultAsync(v => v.ModuleName == moduleName && v.Tenant_Id == null);
 +
 +            if (moduleEntity == null)
 +            {
-+                moduleEntity = new ModuleMeta { ModuleName = moduleName };
-+                await moduleRepo.AddAsync(moduleEntity);
++                moduleEntity = new ModuleMeta
++                {
++                    ModuleName = moduleName,
++                    Tenant_Id = null,
++                    Create_User_Id = currUserId
++                };
++                dataBase.Set<ModuleMeta>().Add(moduleEntity);
 +            }
 +
 +            if (input.Description != null)
@@ -1226,14 +1231,21 @@ index 0000000..747391f
 +                if (fieldInput == null || fieldInput.FieldName.IsNullOrWhiteSpace())
 +                    continue;
 +
-+                var field = await fieldRepo
-+                    .Where(v => v.ModuleName == moduleName && v.FieldName == fieldInput.FieldName && v.Tenant_Id == null)
-+                    .FirstOrDefaultAsync();
++                var field = await dataBase.Set<FieldMeta>()
++                    .FirstOrDefaultAsync(v => v.ModuleName == moduleName &&
++                                              v.FieldName == fieldInput.FieldName &&
++                                              v.Tenant_Id == null);
 +
 +                if (field == null)
 +                {
-+                    field = new FieldMeta { ModuleName = moduleName, FieldName = fieldInput.FieldName };
-+                    await fieldRepo.AddAsync(field);
++                    field = new FieldMeta
++                    {
++                        ModuleName = moduleName,
++                        FieldName = fieldInput.FieldName,
++                        Tenant_Id = null,
++                        Create_User_Id = currUserId
++                    };
++                    dataBase.Set<FieldMeta>().Add(field);
 +                }
 +
 +                field.DataType = fieldInput.DataType ?? field.DataType;
@@ -1255,29 +1267,41 @@ index 0000000..747391f
 +                if (ruleInput == null || ruleInput.FieldName.IsNullOrWhiteSpace() || ruleInput.RuleName.IsNullOrWhiteSpace())
 +                    continue;
 +
-+                var exists = await ruleRepo
-+                    .AnyAsync(v => v.ModuleName == moduleName &&
-+                                   v.FieldName == ruleInput.FieldName &&
-+                                   v.RuleName == ruleInput.RuleName &&
-+                                   v.Tenant_Id == null);
++                var rule = await dataBase.Set<FieldRuleMeta>()
++                    .FirstOrDefaultAsync(v => v.ModuleName == moduleName &&
++                                              v.FieldName == ruleInput.FieldName &&
++                                              v.RuleName == ruleInput.RuleName &&
++                                              v.Tenant_Id == null);
 +
-+                if (exists)
-+                    continue;
-+
-+                await ruleRepo.AddAsync(new FieldRuleMeta
++                if (rule == null)
 +                {
-+                    ModuleName = moduleName,
-+                    FieldName = ruleInput.FieldName,
-+                    RuleName = ruleInput.RuleName,
-+                    RuleParsJson = ruleInput.RuleParsJson,
-+                    Message = ruleInput.Message,
-+                    ModifyTime = DateTime.Now,
-+                    Modify_User_Id = currUserId
-+                });
++                    rule = new FieldRuleMeta
++                    {
++                        ModuleName = moduleName,
++                        FieldName = ruleInput.FieldName,
++                        RuleName = ruleInput.RuleName,
++                        RuleParsJson = ruleInput.RuleParsJson,
++                        Message = ruleInput.Message,
++                        Tenant_Id = null,
++                        Create_User_Id = currUserId
++                    };
++                    dataBase.Set<FieldRuleMeta>().Add(rule);
++                }
++                else
++                {
++                    /*已存在的全局规则允许更新参数与提示*/
++                    if (ruleInput.RuleParsJson != null)
++                        rule.RuleParsJson = ruleInput.RuleParsJson;
++                    if (ruleInput.Message != null)
++                        rule.Message = ruleInput.Message;
++                }
++
++                rule.ModifyTime = DateTime.Now;
++                rule.Modify_User_Id = currUserId;
 +            }
 +
 +            /*同一DbContext，一次提交覆盖全部变更*/
-+            await moduleRepo.CommmitAsync();
++            await dataBase.SaveChangesAsync();
 +
 +            /*保存后失效缓存，下一次读取拿到新版本*/
 +            resolver.Invalidate(moduleName);

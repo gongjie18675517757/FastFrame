@@ -49,12 +49,58 @@ index 385c22f..aed3b97 100644
    } finally {
      localLock.freed()
    }
+diff --git a/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+new file mode 100644
+index 0000000..e505ad8
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+@@ -0,0 +1,40 @@
++namespace FastFrame.Infrastructure.Module
++{
++    /// <summary>
++    /// ETag / If-None-Match 匹配(纯函数，便于单测)
++    /// </summary>
++    public static class ETagMatcher
++    {
++        /// <summary>
++        /// 判断If-None-Match头是否与当前版本匹配
++        /// 支持：逗号分隔的多值、W/弱标签、*、大小写不敏感、带/不带双引号
++        /// </summary>
++        /// <param name="ifNoneMatchValue">单个If-None-Match头值</param>
++        /// <param name="version">当前版本</param>
++        /// <returns></returns>
++        public static bool Matches(string ifNoneMatchValue, string version)
++        {
++            if (string.IsNullOrWhiteSpace(ifNoneMatchValue) || string.IsNullOrWhiteSpace(version))
++                return false;
++
++            foreach (var item in ifNoneMatchValue.Split(','))
++            {
++                var tag = item.Trim();
++                if (tag.Length == 0)
++                    continue;
++
++                if (tag == "*")
++                    return true;
++
++                if (tag.StartsWith("W/", System.StringComparison.OrdinalIgnoreCase))
++                    tag = tag[2..].Trim();
++
++                tag = tag.Trim('"');
++                if (tag.Equals(version, System.StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++    }
++}
 diff --git a/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
 new file mode 100644
-index 0000000..6d09ac5
+index 0000000..c69a111
 --- /dev/null
 +++ b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,64 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -104,6 +150,13 @@ index 0000000..6d09ac5
 +                    .Append(string.Join(",", field.GroupNames ?? Array.Empty<string>())).Append('\u001f')
 +                    .Append(string.Join(",", (field.EnumValues ?? Enumerable.Empty<KeyValuePair<string, string>>())
 +                                              .Select(v => $"{v.Key}={v.Value}")))
++                    .Append('\u001f')
++                    /*规则必须参与版本计算，否则只改规则时ETag不变*/
++                    .Append(string.Join(",", (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
++                                              .Where(v => v != null)
++                                              .OrderBy(v => v.RuleName, StringComparer.Ordinal)
++                                              .ThenBy(v => string.Join("|", v.RulePars ?? Array.Empty<string>()), StringComparer.Ordinal)
++                                              .Select(v => $"{v.RuleName}={string.Join("|", v.RulePars ?? Array.Empty<string>())}@{v.Message}")))
 +                    .Append('\n');
 +            }
 +
@@ -112,6 +165,21 @@ index 0000000..6d09ac5
 +        }
 +    }
 +}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+index 1f4a63a..5ff5f4d 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+@@ -14,5 +14,10 @@
+         public string RuleName { get; }
+ 
+         public string[] RulePars { get; }
++
++        /// <summary>
++        /// 自定义错误信息(为空时使用内置提示)
++        /// </summary>
++        public string Message { get; set; }
+     } 
+ }
 diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
 index 1e36f34..1457f73 100644
 --- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
@@ -185,8 +253,64 @@ index 52b731b..6c09dac 100644
 +        public bool AllowImport { get; set; }
      }
  }
+diff --git a/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+new file mode 100644
+index 0000000..c08033e
+--- /dev/null
++++ b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+@@ -0,0 +1,50 @@
++using FastFrame.Infrastructure.Module;
++using Microsoft.VisualStudio.TestTools.UnitTesting;
++using System.Collections.Generic;
++
++namespace FastFrame.Test
++{
++    /// <summary>
++    /// 阶段二可离线验证的修复回归(M1)
++    /// </summary>
++    [TestClass]
++    public class Phase2MetadataTests
++    {
++        /// <summary>
++        /// P-05：规则变化必须改变元数据版本(ETag)
++        /// </summary>
++        [TestMethod]
++        public void MetadataVersion_ChangesWhenRulesChange()
++        {
++            var fields = new List<ModuleFieldStrut>
++            {
++                new()
++                {
++                    Name = "Name",
++                    Type = "String",
++                    Rules = [new ModuleFieldRule("required")]
++                }
++            };
++
++            var before = MetadataVersion.Compute("dept", fields);
++
++            fields[0].Rules = [new ModuleFieldRule("stringLength", "1", "20")];
++
++            var after = MetadataVersion.Compute("dept", fields);
++
++            Assert.AreNotEqual(before, after);
++        }
++
++        /// <summary>
++        /// P-08：If-None-Match 单头多值/弱标签/星号/大小写
++        /// </summary>
++        [TestMethod]
++        public void ETagMatcher_MatchesMultiValueWeakTagAndStar()
++        {
++            Assert.IsTrue(ETagMatcher.Matches("\"other\", W/\"v1\"", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("*", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("\"V1\"", "v1"));
++            Assert.IsFalse(ETagMatcher.Matches("\"other\", \"v2\"", "v1"));
++        }
++    }
++}
 diff --git a/src/api/FastFrame.WebHost/Controllers/CommonController.cs b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
-index 04b400b..fe68285 100644
+index 04b400b..f41c8a5 100644
 --- a/src/api/FastFrame.WebHost/Controllers/CommonController.cs
 +++ b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
 @@ -6,6 +6,7 @@ using FastFrame.Infrastructure.RSAOperate;
@@ -210,7 +334,7 @@ index 04b400b..fe68285 100644
  
          /// <summary>
          /// 生成ID
-@@ -37,9 +39,42 @@ namespace FastFrame.WebHost.Controllers
+@@ -37,9 +39,24 @@ namespace FastFrame.WebHost.Controllers
          /// <param name="typeName"></param>
          /// <returns></returns>
          [HttpGet("{typeName}")]
@@ -230,28 +354,10 @@ index 04b400b..fe68285 100644
 +            Response.Headers.ETag = etag;
 +
 +            var ifNoneMatch = Request.Headers.IfNoneMatch;
-+            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => IsETagMatch(v, module.Version)))
++            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => ETagMatcher.Matches(v, module.Version)))
 +                return new StatusCodeResult(StatusCodes.Status304NotModified);
 +
 +            return module;
-+        }
-+
-+        /// <summary>
-+        /// 判断If-None-Match是否命中
-+        /// </summary>
-+        private static bool IsETagMatch(string value, string version)
-+        {
-+            if (string.IsNullOrWhiteSpace(value))
-+                return false;
-+
-+            var tag = value.Trim();
-+            if (tag == "*")
-+                return true;
-+
-+            if (tag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-+                tag = tag[2..];
-+
-+            return tag.Trim('"').Equals(version, StringComparison.OrdinalIgnoreCase);
          }
  
          /// <summary>

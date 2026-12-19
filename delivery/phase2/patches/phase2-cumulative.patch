@@ -310,14 +310,15 @@ index b66fe23..1ffa398 100644
  
 diff --git a/src/api/FastFrame.Application/ExcelImport/ExcelImportProvider.cs b/src/api/FastFrame.Application/ExcelImport/ExcelImportProvider.cs
 new file mode 100644
-index 0000000..1138fcc
+index 0000000..790296a
 --- /dev/null
 +++ b/src/api/FastFrame.Application/ExcelImport/ExcelImportProvider.cs
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,693 @@
 +using FastFrame.Application.ExcelExport;
 +using FastFrame.Application.Validation;
 +using FastFrame.Database;
 +using FastFrame.Entity;
++using FastFrame.Entity.Basis;
 +using FastFrame.Infrastructure;
 +using FastFrame.Infrastructure.Module;
 +using FastFrame.Repository;
@@ -764,6 +765,9 @@ index 0000000..1138fcc
 +            /*关联字段：按显示名解析为Id*/
 +            if (field?.Relate != null)
 +            {
++                if (string.Equals(field.Relate, nameof(Resource), StringComparison.OrdinalIgnoreCase))
++                    throw new InvalidOperationException("文件字段不支持导入");
++
 +                var relatedModule = field.Relate.ToLowerInvariant();
 +                if (!relateCache.TryGetValue(relatedModule, out var lookup))
 +                {
@@ -1215,10 +1219,10 @@ index 0000000..35fc2d0
 +}
 diff --git a/src/api/FastFrame.Application/Validation/RuleEngine.cs b/src/api/FastFrame.Application/Validation/RuleEngine.cs
 new file mode 100644
-index 0000000..0daaf34
+index 0000000..09fc0d7
 --- /dev/null
 +++ b/src/api/FastFrame.Application/Validation/RuleEngine.cs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,173 @@
 +using FastFrame.Infrastructure;
 +using FastFrame.Infrastructure.Module;
 +using Microsoft.Extensions.Configuration;
@@ -1293,7 +1297,13 @@ index 0000000..0daaf34
 +
 +                    ValidationError error;
 +                    if (BuiltInRuleHandlers.DefaultRuleNames.Contains(rule.RuleName))
++                    {
 +                        error = ValidateBuiltIn(field, rule, value);
++
++                        /*覆盖层可自定义提示，未配置时保留内置文案*/
++                        if (error != null && !string.IsNullOrWhiteSpace(rule.Message))
++                            error = new ValidationError(error.Field, rule.Message);
++                    }
 +                    else if (customHandlers.TryGetValue(rule.RuleName, out var handler))
 +                        error = handler.Validate(new RuleContext
 +                        {
@@ -2080,12 +2090,58 @@ index 0000000..04403fa
 +        }
 +    }
 +}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+new file mode 100644
+index 0000000..e505ad8
+--- /dev/null
++++ b/src/api/FastFrame.Infrastructure/Module/ETagMatcher.cs
+@@ -0,0 +1,40 @@
++namespace FastFrame.Infrastructure.Module
++{
++    /// <summary>
++    /// ETag / If-None-Match 匹配(纯函数，便于单测)
++    /// </summary>
++    public static class ETagMatcher
++    {
++        /// <summary>
++        /// 判断If-None-Match头是否与当前版本匹配
++        /// 支持：逗号分隔的多值、W/弱标签、*、大小写不敏感、带/不带双引号
++        /// </summary>
++        /// <param name="ifNoneMatchValue">单个If-None-Match头值</param>
++        /// <param name="version">当前版本</param>
++        /// <returns></returns>
++        public static bool Matches(string ifNoneMatchValue, string version)
++        {
++            if (string.IsNullOrWhiteSpace(ifNoneMatchValue) || string.IsNullOrWhiteSpace(version))
++                return false;
++
++            foreach (var item in ifNoneMatchValue.Split(','))
++            {
++                var tag = item.Trim();
++                if (tag.Length == 0)
++                    continue;
++
++                if (tag == "*")
++                    return true;
++
++                if (tag.StartsWith("W/", System.StringComparison.OrdinalIgnoreCase))
++                    tag = tag[2..].Trim();
++
++                tag = tag.Trim('"');
++                if (tag.Equals(version, System.StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++    }
++}
 diff --git a/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
 new file mode 100644
-index 0000000..55ad841
+index 0000000..663d488
 --- /dev/null
 +++ b/src/api/FastFrame.Infrastructure/Module/MetadataVersion.cs
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,68 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -2139,6 +2195,13 @@ index 0000000..55ad841
 +                    .Append(string.Join(",", field.GroupNames ?? Array.Empty<string>())).Append('\u001f')
 +                    .Append(string.Join(",", (field.EnumValues ?? Enumerable.Empty<KeyValuePair<string, string>>())
 +                                              .Select(v => $"{v.Key}={v.Value}")))
++                    .Append('\u001f')
++                    /*规则必须参与版本计算，否则只改规则时ETag不变*/
++                    .Append(string.Join(",", (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
++                                              .Where(v => v != null)
++                                              .OrderBy(v => v.RuleName, StringComparer.Ordinal)
++                                              .ThenBy(v => string.Join("|", v.RulePars ?? Array.Empty<string>()), StringComparer.Ordinal)
++                                              .Select(v => $"{v.RuleName}={string.Join("|", v.RulePars ?? Array.Empty<string>())}@{v.Message}")))
 +                    .Append('\n');
 +            }
 +
@@ -2147,6 +2210,21 @@ index 0000000..55ad841
 +        }
 +    }
 +}
+diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+index 1f4a63a..5ff5f4d 100644
+--- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
++++ b/src/api/FastFrame.Infrastructure/Module/ModuleFieldRule.cs
+@@ -14,5 +14,10 @@
+         public string RuleName { get; }
+ 
+         public string[] RulePars { get; }
++
++        /// <summary>
++        /// 自定义错误信息(为空时使用内置提示)
++        /// </summary>
++        public string Message { get; set; }
+     } 
+ }
 diff --git a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs b/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
 index 1e36f34..1457f73 100644
 --- a/src/api/FastFrame.Infrastructure/Module/ModuleFieldStrut.cs
@@ -2606,7 +2684,7 @@ index 0000000..0ad53d8
 +}
 diff --git a/src/api/FastFrame.Metadata/MetadataResolver.cs b/src/api/FastFrame.Metadata/MetadataResolver.cs
 new file mode 100644
-index 0000000..61f35f1
+index 0000000..3df1dc7
 --- /dev/null
 +++ b/src/api/FastFrame.Metadata/MetadataResolver.cs
 @@ -0,0 +1,264 @@
@@ -2804,7 +2882,7 @@ index 0000000..61f35f1
 +
 +                var pars = Deserialize<string[]>(item.RuleParsJson) ?? Array.Empty<string>();
 +                field.Rules = (field.Rules ?? Enumerable.Empty<ModuleFieldRule>())
-+                                .Concat(new[] { new ModuleFieldRule(item.RuleName, pars) })
++                                .Concat(new[] { new ModuleFieldRule(item.RuleName, pars) { Message = item.Message } })
 +                                .ToList();
 +            }
 +
@@ -3303,15 +3381,72 @@ index fbc9075..0ad4fd4 100644
              entityEntry.State = EntityState.Modified;
  
              //await EventBus.TriggerEventAsync(new EntityUpdateing<T>(entityEntry.Entity));
+diff --git a/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+new file mode 100644
+index 0000000..c08033e
+--- /dev/null
++++ b/src/api/FastFrame.Test/Phase2/Phase2MetadataTests.cs
+@@ -0,0 +1,50 @@
++using FastFrame.Infrastructure.Module;
++using Microsoft.VisualStudio.TestTools.UnitTesting;
++using System.Collections.Generic;
++
++namespace FastFrame.Test
++{
++    /// <summary>
++    /// 阶段二可离线验证的修复回归(M1)
++    /// </summary>
++    [TestClass]
++    public class Phase2MetadataTests
++    {
++        /// <summary>
++        /// P-05：规则变化必须改变元数据版本(ETag)
++        /// </summary>
++        [TestMethod]
++        public void MetadataVersion_ChangesWhenRulesChange()
++        {
++            var fields = new List<ModuleFieldStrut>
++            {
++                new()
++                {
++                    Name = "Name",
++                    Type = "String",
++                    Rules = [new ModuleFieldRule("required")]
++                }
++            };
++
++            var before = MetadataVersion.Compute("dept", fields);
++
++            fields[0].Rules = [new ModuleFieldRule("stringLength", "1", "20")];
++
++            var after = MetadataVersion.Compute("dept", fields);
++
++            Assert.AreNotEqual(before, after);
++        }
++
++        /// <summary>
++        /// P-08：If-None-Match 单头多值/弱标签/星号/大小写
++        /// </summary>
++        [TestMethod]
++        public void ETagMatcher_MatchesMultiValueWeakTagAndStar()
++        {
++            Assert.IsTrue(ETagMatcher.Matches("\"other\", W/\"v1\"", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("*", "v1"));
++            Assert.IsTrue(ETagMatcher.Matches("\"V1\"", "v1"));
++            Assert.IsFalse(ETagMatcher.Matches("\"other\", \"v2\"", "v1"));
++        }
++    }
++}
 diff --git a/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs b/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs
 new file mode 100644
-index 0000000..d4c06e5
+index 0000000..9f05108
 --- /dev/null
 +++ b/src/api/FastFrame.WebHost/Controllers/Basis/AuditLog/AuditLogController.cs
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +using FastFrame.Application;
 +using FastFrame.Entity.Basis;
 +using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Interface;
 +using FastFrame.Infrastructure.Permission;
 +using FastFrame.Repository;
 +using Microsoft.AspNetCore.Mvc;
@@ -3325,7 +3460,7 @@ index 0000000..d4c06e5
 +    /// </summary>
 +    [ApiController]
 +    [Route("api/[controller]/[action]")]
-+    public class AuditLogController(IRepository<AuditLog> repository) : ControllerBase
++    public class AuditLogController(IRepository<AuditLog> repository, IApplicationSession appSession) : ControllerBase
 +    {
 +        /// <summary>
 +        /// 审计列表
@@ -3340,6 +3475,11 @@ index 0000000..d4c06e5
 +        public async Task<IPageList<AuditLog>> List(string module, string billId, int page_index = 1, int page_size = 20)
 +        {
 +            IQueryable<AuditLog> query = repository.Queryable;
++
++            /*审计表不实现IHasTenant，这里显式按当前租户隔离；根租户保持全量可见*/
++            var tenantId = appSession?.Tenant_Id;
++            if (!tenantId.IsNullOrWhiteSpace())
++                query = query.Where(v => v.Tenant_Id == tenantId);
 +
 +            if (!string.IsNullOrWhiteSpace(module))
 +                query = query.Where(v => v.ModuleName == module);
@@ -3358,7 +3498,7 @@ index 0000000..d4c06e5
 +    }
 +}
 diff --git a/src/api/FastFrame.WebHost/Controllers/CommonController.cs b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
-index 04b400b..fe68285 100644
+index 04b400b..f41c8a5 100644
 --- a/src/api/FastFrame.WebHost/Controllers/CommonController.cs
 +++ b/src/api/FastFrame.WebHost/Controllers/CommonController.cs
 @@ -6,6 +6,7 @@ using FastFrame.Infrastructure.RSAOperate;
@@ -3382,7 +3522,7 @@ index 04b400b..fe68285 100644
  
          /// <summary>
          /// 生成ID
-@@ -37,9 +39,42 @@ namespace FastFrame.WebHost.Controllers
+@@ -37,9 +39,24 @@ namespace FastFrame.WebHost.Controllers
          /// <param name="typeName"></param>
          /// <returns></returns>
          [HttpGet("{typeName}")]
@@ -3402,28 +3542,10 @@ index 04b400b..fe68285 100644
 +            Response.Headers.ETag = etag;
 +
 +            var ifNoneMatch = Request.Headers.IfNoneMatch;
-+            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => IsETagMatch(v, module.Version)))
++            if (ifNoneMatch.Count > 0 && ifNoneMatch.Any(v => ETagMatcher.Matches(v, module.Version)))
 +                return new StatusCodeResult(StatusCodes.Status304NotModified);
 +
 +            return module;
-+        }
-+
-+        /// <summary>
-+        /// 判断If-None-Match是否命中
-+        /// </summary>
-+        private static bool IsETagMatch(string value, string version)
-+        {
-+            if (string.IsNullOrWhiteSpace(value))
-+                return false;
-+
-+            var tag = value.Trim();
-+            if (tag == "*")
-+                return true;
-+
-+            if (tag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-+                tag = tag[2..];
-+
-+            return tag.Trim('"').Equals(version, StringComparison.OrdinalIgnoreCase);
          }
  
          /// <summary>
@@ -3491,17 +3613,17 @@ index 0000000..fc877f1
 +}
 diff --git a/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs b/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs
 new file mode 100644
-index 0000000..747391f
+index 0000000..4707cca
 --- /dev/null
 +++ b/src/api/FastFrame.WebHost/Controllers/Studio/StudioMetadataController.cs
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,206 @@
++using FastFrame.Database;
 +using FastFrame.Entity.Metadata;
 +using FastFrame.Infrastructure;
 +using FastFrame.Infrastructure.Interface;
 +using FastFrame.Infrastructure.Module;
 +using FastFrame.Infrastructure.Permission;
 +using FastFrame.Metadata;
-+using FastFrame.Repository;
 +using Microsoft.AspNetCore.Mvc;
 +using Microsoft.EntityFrameworkCore;
 +using Microsoft.Extensions.DependencyInjection;
@@ -3538,18 +3660,23 @@ index 0000000..747391f
 +            var moduleName = type.Name;
 +            var currUserId = loader.GetService<IApplicationSession>()?.CurrUser?.Id;
 +
-+            var moduleRepo = loader.GetService<IRepository<ModuleMeta>>();
-+            var fieldRepo = loader.GetService<IRepository<FieldMeta>>();
-+            var ruleRepo = loader.GetService<IRepository<FieldRuleMeta>>();
++            /*覆盖层固定维护全局行(Tenant_Id=null)：
++              直接使用DbContext，避免仓储的租户自动条件导致全局行查不到而重复插入*/
++            var dataBase = loader.GetService<DataBase>()
++                ?? throw new MsgException("无法获取数据库上下文");
 +
-+            var moduleEntity = await moduleRepo
-+                .Where(v => v.ModuleName == moduleName && v.Tenant_Id == null)
-+                .FirstOrDefaultAsync();
++            var moduleEntity = await dataBase.Set<ModuleMeta>()
++                .FirstOrDefaultAsync(v => v.ModuleName == moduleName && v.Tenant_Id == null);
 +
 +            if (moduleEntity == null)
 +            {
-+                moduleEntity = new ModuleMeta { ModuleName = moduleName };
-+                await moduleRepo.AddAsync(moduleEntity);
++                moduleEntity = new ModuleMeta
++                {
++                    ModuleName = moduleName,
++                    Tenant_Id = null,
++                    Create_User_Id = currUserId
++                };
++                dataBase.Set<ModuleMeta>().Add(moduleEntity);
 +            }
 +
 +            if (input.Description != null)
@@ -3567,14 +3694,21 @@ index 0000000..747391f
 +                if (fieldInput == null || fieldInput.FieldName.IsNullOrWhiteSpace())
 +                    continue;
 +
-+                var field = await fieldRepo
-+                    .Where(v => v.ModuleName == moduleName && v.FieldName == fieldInput.FieldName && v.Tenant_Id == null)
-+                    .FirstOrDefaultAsync();
++                var field = await dataBase.Set<FieldMeta>()
++                    .FirstOrDefaultAsync(v => v.ModuleName == moduleName &&
++                                              v.FieldName == fieldInput.FieldName &&
++                                              v.Tenant_Id == null);
 +
 +                if (field == null)
 +                {
-+                    field = new FieldMeta { ModuleName = moduleName, FieldName = fieldInput.FieldName };
-+                    await fieldRepo.AddAsync(field);
++                    field = new FieldMeta
++                    {
++                        ModuleName = moduleName,
++                        FieldName = fieldInput.FieldName,
++                        Tenant_Id = null,
++                        Create_User_Id = currUserId
++                    };
++                    dataBase.Set<FieldMeta>().Add(field);
 +                }
 +
 +                field.DataType = fieldInput.DataType ?? field.DataType;
@@ -3596,29 +3730,41 @@ index 0000000..747391f
 +                if (ruleInput == null || ruleInput.FieldName.IsNullOrWhiteSpace() || ruleInput.RuleName.IsNullOrWhiteSpace())
 +                    continue;
 +
-+                var exists = await ruleRepo
-+                    .AnyAsync(v => v.ModuleName == moduleName &&
-+                                   v.FieldName == ruleInput.FieldName &&
-+                                   v.RuleName == ruleInput.RuleName &&
-+                                   v.Tenant_Id == null);
++                var rule = await dataBase.Set<FieldRuleMeta>()
++                    .FirstOrDefaultAsync(v => v.ModuleName == moduleName &&
++                                              v.FieldName == ruleInput.FieldName &&
++                                              v.RuleName == ruleInput.RuleName &&
++                                              v.Tenant_Id == null);
 +
-+                if (exists)
-+                    continue;
-+
-+                await ruleRepo.AddAsync(new FieldRuleMeta
++                if (rule == null)
 +                {
-+                    ModuleName = moduleName,
-+                    FieldName = ruleInput.FieldName,
-+                    RuleName = ruleInput.RuleName,
-+                    RuleParsJson = ruleInput.RuleParsJson,
-+                    Message = ruleInput.Message,
-+                    ModifyTime = DateTime.Now,
-+                    Modify_User_Id = currUserId
-+                });
++                    rule = new FieldRuleMeta
++                    {
++                        ModuleName = moduleName,
++                        FieldName = ruleInput.FieldName,
++                        RuleName = ruleInput.RuleName,
++                        RuleParsJson = ruleInput.RuleParsJson,
++                        Message = ruleInput.Message,
++                        Tenant_Id = null,
++                        Create_User_Id = currUserId
++                    };
++                    dataBase.Set<FieldRuleMeta>().Add(rule);
++                }
++                else
++                {
++                    /*已存在的全局规则允许更新参数与提示*/
++                    if (ruleInput.RuleParsJson != null)
++                        rule.RuleParsJson = ruleInput.RuleParsJson;
++                    if (ruleInput.Message != null)
++                        rule.Message = ruleInput.Message;
++                }
++
++                rule.ModifyTime = DateTime.Now;
++                rule.Modify_User_Id = currUserId;
 +            }
 +
 +            /*同一DbContext，一次提交覆盖全部变更*/
-+            await moduleRepo.CommmitAsync();
++            await dataBase.SaveChangesAsync();
 +
 +            /*保存后失效缓存，下一次读取拿到新版本*/
 +            resolver.Invalidate(moduleName);
@@ -3722,6 +3868,37 @@ index 535b8a5..3ae0fd9 100644
              catch (MsgException ex)
              {
                  context.Response.StatusCode = 400;
+diff --git a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+index 67ef162..ec8c5c3 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ResourceMiddleware.cs
+@@ -90,6 +90,13 @@ namespace FastFrame.WebHost.Middleware
+                 var resource_name = groups["resource_name"].Value;
+ 
+                 var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(resource_id);
++                /*资源不存在或跨租户被拒绝时返回404，避免空引用导致500*/
++                if (resourceStreamInfo == null)
++                {
++                    await NotFound(context);
++                    return;
++                }
++
+                 var reader = resourceStreamInfo.GetResourceReader();
+                 if (!reader.Exists())
+                 {
+@@ -238,6 +245,12 @@ namespace FastFrame.WebHost.Middleware
+                 {
+                     var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(file_id);
+ 
++                    if (resourceStreamInfo == null)
++                    {
++                        await NotFound(context);
++                        return;
++                    }
++
+                     if (!resourceStreamInfo.GetResourceReader().TryGetLocalFileFullName(out var file_name))
+                     {
+                         await NotFound(context);
 diff --git a/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/TenantContextMiddleware.cs
 new file mode 100644
 index 0000000..463fe2c

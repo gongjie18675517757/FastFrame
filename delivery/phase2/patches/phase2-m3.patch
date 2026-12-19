@@ -185,10 +185,10 @@ index 0000000..35fc2d0
 +}
 diff --git a/src/api/FastFrame.Application/Validation/RuleEngine.cs b/src/api/FastFrame.Application/Validation/RuleEngine.cs
 new file mode 100644
-index 0000000..0daaf34
+index 0000000..09fc0d7
 --- /dev/null
 +++ b/src/api/FastFrame.Application/Validation/RuleEngine.cs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,173 @@
 +using FastFrame.Infrastructure;
 +using FastFrame.Infrastructure.Module;
 +using Microsoft.Extensions.Configuration;
@@ -263,7 +263,13 @@ index 0000000..0daaf34
 +
 +                    ValidationError error;
 +                    if (BuiltInRuleHandlers.DefaultRuleNames.Contains(rule.RuleName))
++                    {
 +                        error = ValidateBuiltIn(field, rule, value);
++
++                        /*覆盖层可自定义提示，未配置时保留内置文案*/
++                        if (error != null && !string.IsNullOrWhiteSpace(rule.Message))
++                            error = new ValidationError(error.Field, rule.Message);
++                    }
 +                    else if (customHandlers.TryGetValue(rule.RuleName, out var handler))
 +                        error = handler.Validate(new RuleContext
 +                        {

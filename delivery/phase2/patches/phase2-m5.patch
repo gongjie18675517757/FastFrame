@@ -81,14 +81,15 @@ index 9050482..8124b11 100644
      if (this.isTab) {
 diff --git a/src/api/FastFrame.Application/ExcelImport/ExcelImportProvider.cs b/src/api/FastFrame.Application/ExcelImport/ExcelImportProvider.cs
 new file mode 100644
-index 0000000..1138fcc
+index 0000000..790296a
 --- /dev/null
 +++ b/src/api/FastFrame.Application/ExcelImport/ExcelImportProvider.cs
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,693 @@
 +using FastFrame.Application.ExcelExport;
 +using FastFrame.Application.Validation;
 +using FastFrame.Database;
 +using FastFrame.Entity;
++using FastFrame.Entity.Basis;
 +using FastFrame.Infrastructure;
 +using FastFrame.Infrastructure.Module;
 +using FastFrame.Repository;
@@ -535,6 +536,9 @@ index 0000000..1138fcc
 +            /*关联字段：按显示名解析为Id*/
 +            if (field?.Relate != null)
 +            {
++                if (string.Equals(field.Relate, nameof(Resource), StringComparison.OrdinalIgnoreCase))
++                    throw new InvalidOperationException("文件字段不支持导入");
++
 +                var relatedModule = field.Relate.ToLowerInvariant();
 +                if (!relateCache.TryGetValue(relatedModule, out var lookup))
 +                {

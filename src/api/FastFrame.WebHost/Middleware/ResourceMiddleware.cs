@@ -90,6 +90,13 @@ namespace FastFrame.WebHost.Middleware
                 var resource_name = groups["resource_name"].Value;
 
                 var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(resource_id);
+                /*资源不存在或跨租户被拒绝时返回404，避免空引用导致500*/
+                if (resourceStreamInfo == null)
+                {
+                    await NotFound(context);
+                    return;
+                }
+
                 var reader = resourceStreamInfo.GetResourceReader();
                 if (!reader.Exists())
                 {
@@ -237,6 +244,12 @@ namespace FastFrame.WebHost.Middleware
                 if (context.Request.Method == HttpMethods.Post && !file_id.IsNullOrWhiteSpace())
                 {
                     var resourceStreamInfo = await context.RequestServices.GetService<IResourceStoreProvider>().TryGetResourceReader(file_id);
+
+                    if (resourceStreamInfo == null)
+                    {
+                        await NotFound(context);
+                        return;
+                    }
 
                     if (!resourceStreamInfo.GetResourceReader().TryGetLocalFileFullName(out var file_name))
                     {

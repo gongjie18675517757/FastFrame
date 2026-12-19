@@ -48,6 +48,12 @@ namespace FastFrame.Entity.Basis
         /// </summary>
         public DateTime UploadTime { get; set; }
 
+        /// <summary>
+        /// 租户ID(根租户为null)
+        /// </summary>
+        [Exclude]
+        public string Tenant_Id { get; set; }
+
         public string Id { get; set; }
 
 

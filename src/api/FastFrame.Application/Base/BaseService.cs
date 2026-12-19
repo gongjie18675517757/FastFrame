@@ -1,5 +1,6 @@
 ﻿using AspectCore.DependencyInjection;
 using FastFrame.Application.Events;
+using FastFrame.Application.Validation;
 using FastFrame.Entity;
 using FastFrame.Infrastructure;
 using FastFrame.Infrastructure.EventBus;
@@ -256,10 +257,25 @@ namespace FastFrame.Application
 
 
         /// <summary>
+        /// 服务端校验(按模块白名单开启；默认全关)
+        /// </summary>
+        private async Task ValidateInputAsync(TDto input, RulePhase phase)
+        {
+            var ruleEngine = loader.GetService<IRuleEngine>();
+            if (ruleEngine == null)
+                return;
+
+            await ruleEngine.ValidateAsync(typeof(TEntity).Name, input, phase);
+        }
+
+        /// <summary>
         /// 新增
         /// </summary>  
         public virtual async Task<string> AddAsync(TDto input)
         {
+            /*服务端校验必须在MapTo之前，错误才能定位到入参字段*/
+            await ValidateInputAsync(input, RulePhase.Create);
+
             var entity = input.MapTo<TDto, TEntity>();
 
             /*写审计字段*/
@@ -388,6 +404,9 @@ namespace FastFrame.Application
         /// </summary>  
         public virtual async Task UpdateAsync(TDto input)
         {
+            /*服务端校验必须在MapSet之前，错误才能定位到入参字段*/
+            await ValidateInputAsync(input, RulePhase.Update);
+
             var entity = await repository.GetAsync(input.Id);
             var prev = entity.MapTo<TEntity, TEntity>();
 

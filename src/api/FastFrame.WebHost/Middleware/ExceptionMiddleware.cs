@@ -1,8 +1,10 @@
-﻿using FastFrame.Infrastructure;
+﻿using FastFrame.Application.Validation;
+using FastFrame.Infrastructure;
 using FastFrame.Infrastructure.Module;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -34,6 +36,16 @@ namespace FastFrame.WebHost.Middleware
                 {
                     Message = $"{typeDescription}:{string.Join("+", propDescriptions)} 重复!",
                     Code = -2
+                });
+            }
+            catch (ValidationException ex)
+            {
+                context.Response.StatusCode = 400;
+                await context.Response.WriteJsonAsync(new
+                {
+                    ex.Message,
+                    Code = -3,
+                    Errors = ex.Errors.Select(v => new { v.Field, v.Message })
                 });
             }
             catch (MsgException ex)

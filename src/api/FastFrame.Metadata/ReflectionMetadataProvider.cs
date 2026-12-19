@@ -182,6 +182,11 @@ namespace FastFrame.Metadata
                     stringLengthAttribute.MinimumLength.ToString(),
                     stringLengthAttribute.MaximumLength.ToString());
 
+            if (TryGetAttribute<RangeAttribute>(prop, out var rangeAttribute))
+                yield return new ModuleFieldRule("range",
+                    rangeAttribute.Minimum?.ToString() ?? string.Empty,
+                    rangeAttribute.Maximum?.ToString() ?? string.Empty);
+
             if (TryGetAttribute<UniqueAttribute>(prop, out var uniqueAttribute))
                 yield return new ModuleFieldRule("unique", new[] { prop.DeclaringType.Name }.Concat(uniqueAttribute.UniqueNames.Append(prop.Name)).ToArray());
 

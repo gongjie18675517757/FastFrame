@@ -34,9 +34,13 @@ namespace FastFrame.Infrastructure.Module
                 builder
                     .Append(field.Name).Append('\u001f')
                     .Append(field.Type).Append('\u001f')
+                    .Append(field.DataType).Append('\u001f')
                     .Append(field.Description).Append('\u001f')
                     .Append(field.Hide).Append('\u001f')
                     .Append(field.Readonly).Append('\u001f')
+                    .Append(field.Widget).Append('\u001f')
+                    .Append(field.OrderVal).Append('\u001f')
+                    .Append(field.Permission).Append('\u001f')
                     .Append(field.Relate).Append('\u001f')
                     .Append(field.RelateKeyFieldName).Append('\u001f')
                     .Append(field.RelateIsTree).Append('\u001f')

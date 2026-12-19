@@ -1,0 +1,427 @@
+diff --git a/src/api/FastFrame.Application/Base/BaseService.cs b/src/api/FastFrame.Application/Base/BaseService.cs
+index 4e76ca0..f2f4dcb 100644
+--- a/src/api/FastFrame.Application/Base/BaseService.cs
++++ b/src/api/FastFrame.Application/Base/BaseService.cs
+@@ -1,5 +1,6 @@
+ ﻿using AspectCore.DependencyInjection;
+ using FastFrame.Application.Events;
++using FastFrame.Application.Validation;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.EventBus;
+@@ -255,11 +256,26 @@ namespace FastFrame.Application
+ 
+ 
+ 
++        /// <summary>
++        /// 服务端校验(按模块白名单开启；默认全关)
++        /// </summary>
++        private async Task ValidateInputAsync(TDto input, RulePhase phase)
++        {
++            var ruleEngine = loader.GetService<IRuleEngine>();
++            if (ruleEngine == null)
++                return;
++
++            await ruleEngine.ValidateAsync(typeof(TEntity).Name, input, phase);
++        }
++
+         /// <summary>
+         /// 新增
+         /// </summary>  
+         public virtual async Task<string> AddAsync(TDto input)
+         {
++            /*服务端校验必须在MapTo之前，错误才能定位到入参字段*/
++            await ValidateInputAsync(input, RulePhase.Create);
++
+             var entity = input.MapTo<TDto, TEntity>();
+ 
+             /*写审计字段*/
+@@ -388,6 +404,9 @@ namespace FastFrame.Application
+         /// </summary>  
+         public virtual async Task UpdateAsync(TDto input)
+         {
++            /*服务端校验必须在MapSet之前，错误才能定位到入参字段*/
++            await ValidateInputAsync(input, RulePhase.Update);
++
+             var entity = await repository.GetAsync(input.Id);
+             var prev = entity.MapTo<TEntity, TEntity>();
+ 
+diff --git a/src/api/FastFrame.Application/Validation/IRuleEngine.cs b/src/api/FastFrame.Application/Validation/IRuleEngine.cs
+new file mode 100644
+index 0000000..61904a7
+--- /dev/null
++++ b/src/api/FastFrame.Application/Validation/IRuleEngine.cs
+@@ -0,0 +1,78 @@
++using System.Collections.Generic;
++
++namespace FastFrame.Application.Validation
++{
++    /// <summary>
++    /// 校验阶段
++    /// </summary>
++    public enum RulePhase
++    {
++        Create,
++        Update,
++        Delete,
++        Submit
++    }
++
++    /// <summary>
++    /// 单字段校验错误
++    /// </summary>
++    public class ValidationError
++    {
++        public ValidationError(string field, string message)
++        {
++            Field = field;
++            Message = message;
++        }
++
++        /// <summary>
++        /// 字段名
++        /// </summary>
++        public string Field { get; }
++
++        /// <summary>
++        /// 错误提示
++        /// </summary>
++        public string Message { get; }
++    }
++
++    /// <summary>
++    /// 校验失败异常(由ExceptionMiddleware转为400 + Errors)
++    /// </summary>
++    public class ValidationException : System.Exception
++    {
++        public ValidationException(IEnumerable<ValidationError> errors) : base(BuildMessage(errors))
++        {
++            Errors = new List<ValidationError>(errors);
++        }
++
++        /// <summary>
++        /// 字段级错误
++        /// </summary>
++        public IReadOnlyList<ValidationError> Errors { get; }
++
++        private static string BuildMessage(IEnumerable<ValidationError> errors)
++        {
++            var list = new List<string>();
++            foreach (var item in errors)
++                list.Add($"{item.Field}:{item.Message}");
++
++            return list.Count == 0 ? "数据校验未通过" : $"数据校验未通过({string.Join(";", list)})";
++        }
++    }
++
++    /// <summary>
++    /// 规则执行引擎
++    /// </summary>
++    public interface IRuleEngine
++    {
++        /// <summary>
++        /// 模块是否开启服务端校验
++        /// </summary>
++        bool IsEnabled(string module);
++
++        /// <summary>
++        /// 校验入参，失败抛ValidationException
++        /// </summary>
++        System.Threading.Tasks.Task ValidateAsync(string module, object values, RulePhase phase);
++    }
++}
+diff --git a/src/api/FastFrame.Application/Validation/IRuleHandler.cs b/src/api/FastFrame.Application/Validation/IRuleHandler.cs
+new file mode 100644
+index 0000000..35fc2d0
+--- /dev/null
++++ b/src/api/FastFrame.Application/Validation/IRuleHandler.cs
+@@ -0,0 +1,47 @@
++using FastFrame.Infrastructure.Module;
++using System.Collections.Generic;
++
++namespace FastFrame.Application.Validation
++{
++    /// <summary>
++    /// 规则上下文
++    /// </summary>
++    public class RuleContext
++    {
++        public string Module { get; set; }
++
++        public ModuleFieldStrut Field { get; set; }
++
++        public ModuleFieldRule Rule { get; set; }
++
++        public object Value { get; set; }
++    }
++
++    /// <summary>
++    /// 业务自定义规则扩展点
++    /// </summary>
++    public interface IRuleHandler
++    {
++        /// <summary>
++        /// 规则名(不区分大小写)
++        /// </summary>
++        string RuleName { get; }
++
++        /// <summary>
++        /// 执行校验，通过返回null
++        /// </summary>
++        ValidationError Validate(RuleContext context);
++    }
++
++    /// <summary>
++    /// 内置规则处理器(Required/StringLength/Range)
++    /// </summary>
++    public class BuiltInRuleHandlers
++    {
++        /// <summary>
++        /// 默认启用的规则集合
++        /// </summary>
++        public static readonly IReadOnlyCollection<string> DefaultRuleNames =
++            new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "required", "stringlength", "range" };
++    }
++}
+diff --git a/src/api/FastFrame.Application/Validation/RuleEngine.cs b/src/api/FastFrame.Application/Validation/RuleEngine.cs
+new file mode 100644
+index 0000000..0daaf34
+--- /dev/null
++++ b/src/api/FastFrame.Application/Validation/RuleEngine.cs
+@@ -0,0 +1,167 @@
++using FastFrame.Infrastructure;
++using FastFrame.Infrastructure.Module;
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Reflection;
++using System.Threading.Tasks;
++
++namespace FastFrame.Application.Validation
++{
++    /// <summary>
++    /// 服务端规则引擎：合并特性规则与FieldRuleMeta规则，默认只执行Required/StringLength/Range
++    /// </summary>
++    public class RuleEngine(IServiceProvider loader) : IRuleEngine
++    {
++        private static readonly BindingFlags propertyFlags =
++            BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase;
++
++        public bool IsEnabled(string module)
++        {
++            if (string.IsNullOrWhiteSpace(module))
++                return false;
++
++            var configuration = loader.GetService<IConfiguration>();
++            if (configuration == null)
++                return false;
++
++            /*白名单默认为空=全关*/
++            return configuration
++                .GetSection("Feature:ServerValidation:Modules")
++                .GetChildren()
++                .Select(v => v.Value)
++                .Any(v => string.Equals(v, module, StringComparison.OrdinalIgnoreCase));
++        }
++
++        public async Task ValidateAsync(string module, object values, RulePhase phase)
++        {
++            await Task.CompletedTask;
++
++            if (values == null || !IsEnabled(module))
++                return;
++
++            var moduleExportProvider = loader.GetService<IModuleExportProvider>();
++            var moduleStruct = moduleExportProvider?.GetModuleStruts(module);
++            if (moduleStruct?.FieldInfoStruts == null)
++                return;
++
++            var customHandlers = loader.GetServices<IRuleHandler>()
++                ?.ToDictionary(v => v.RuleName, StringComparer.OrdinalIgnoreCase)
++                ?? new Dictionary<string, IRuleHandler>();
++
++            var errors = new List<ValidationError>();
++
++            foreach (var field in moduleStruct.FieldInfoStruts)
++            {
++                var rules = field.Rules?.ToList();
++                if (rules == null || rules.Count == 0)
++                    continue;
++
++                var property = values.GetType().GetProperty(field.Name, propertyFlags);
++                if (property == null)
++                    continue;
++
++                var value = property.GetValue(values);
++
++                foreach (var rule in rules)
++                {
++                    if (string.IsNullOrWhiteSpace(rule.RuleName))
++                        continue;
++
++                    ValidationError error;
++                    if (BuiltInRuleHandlers.DefaultRuleNames.Contains(rule.RuleName))
++                        error = ValidateBuiltIn(field, rule, value);
++                    else if (customHandlers.TryGetValue(rule.RuleName, out var handler))
++                        error = handler.Validate(new RuleContext
++                        {
++                            Module = module,
++                            Field = field,
++                            Rule = rule,
++                            Value = value
++                        });
++                    else
++                        continue;
++
++                    if (error != null)
++                        errors.Add(error);
++                }
++            }
++
++            if (errors.Count > 0)
++                throw new ValidationException(errors);
++        }
++
++        private static ValidationError ValidateBuiltIn(ModuleFieldStrut field, ModuleFieldRule rule, object value)
++        {
++            var display = field.Description.IsNullOrWhiteSpace() ? field.Name : field.Description;
++            var pars = rule.RulePars ?? Array.Empty<string>();
++
++            switch (rule.RuleName.ToLowerInvariant())
++            {
++                case "required":
++                    if (IsEmpty(value))
++                        return new ValidationError(field.Name, $"{display}不能为空");
++                    break;
++
++                case "stringlength":
++                    if (value is not string str || string.IsNullOrEmpty(str))
++                        break;
++
++                    var min = ParseInt(pars, 0);
++                    var max = ParseInt(pars, 1);
++
++                    if (max > 0 && str.Length > max)
++                        return new ValidationError(field.Name, $"{display}长度不能超过{max}");
++
++                    if (min > 0 && str.Length < min)
++                        return new ValidationError(field.Name, $"{display}长度不能少于{min}");
++                    break;
++
++                case "range":
++                    if (IsEmpty(value))
++                        break;
++
++                    var minText = pars.ElementAtOrDefault(0);
++                    var maxText = pars.ElementAtOrDefault(1);
++
++                    decimal decimalValue;
++                    try
++                    {
++                        decimalValue = Convert.ToDecimal(value);
++                    }
++                    catch
++                    {
++                        return new ValidationError(field.Name, $"{display}不是有效的数值");
++                    }
++
++                    if (decimal.TryParse(minText, out var minValue) && decimalValue < minValue)
++                        return new ValidationError(field.Name, $"{display}不能小于{minValue}");
++
++                    if (decimal.TryParse(maxText, out var maxValue) && decimalValue > maxValue)
++                        return new ValidationError(field.Name, $"{display}不能大于{maxValue}");
++                    break;
++            }
++
++            return null;
++        }
++
++        private static bool IsEmpty(object value)
++        {
++            if (value == null)
++                return true;
++
++            if (value is string str)
++                return string.IsNullOrWhiteSpace(str);
++
++            return false;
++        }
++
++        private static int ParseInt(string[] pars, int index)
++        {
++            var text = pars.ElementAtOrDefault(index);
++            return int.TryParse(text, out var value) ? value : 0;
++        }
++    }
++}
+diff --git a/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs b/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs
+index 94f2ec0..df5c8e7 100644
+--- a/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs
++++ b/src/api/FastFrame.Metadata/ReflectionMetadataProvider.cs
+@@ -182,6 +182,11 @@ namespace FastFrame.Metadata
+                     stringLengthAttribute.MinimumLength.ToString(),
+                     stringLengthAttribute.MaximumLength.ToString());
+ 
++            if (TryGetAttribute<RangeAttribute>(prop, out var rangeAttribute))
++                yield return new ModuleFieldRule("range",
++                    rangeAttribute.Minimum?.ToString() ?? string.Empty,
++                    rangeAttribute.Maximum?.ToString() ?? string.Empty);
++
+             if (TryGetAttribute<UniqueAttribute>(prop, out var uniqueAttribute))
+                 yield return new ModuleFieldRule("unique", new[] { prop.DeclaringType.Name }.Concat(uniqueAttribute.UniqueNames.Append(prop.Name)).ToArray());
+ 
+diff --git a/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs b/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
+index 535b8a5..3ae0fd9 100644
+--- a/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
++++ b/src/api/FastFrame.WebHost/Middleware/ExceptionMiddleware.cs
+@@ -1,8 +1,10 @@
+-﻿using FastFrame.Infrastructure;
++﻿using FastFrame.Application.Validation;
++using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.Module;
+ using Microsoft.AspNetCore.Http;
+ using Microsoft.Extensions.Logging;
+ using System;
++using System.Linq;
+ using System.Text;
+ using System.Threading.Tasks;
+ 
+@@ -36,6 +38,16 @@ namespace FastFrame.WebHost.Middleware
+                     Code = -2
+                 });
+             }
++            catch (ValidationException ex)
++            {
++                context.Response.StatusCode = 400;
++                await context.Response.WriteJsonAsync(new
++                {
++                    ex.Message,
++                    Code = -3,
++                    Errors = ex.Errors.Select(v => new { v.Field, v.Message })
++                });
++            }
+             catch (MsgException ex)
+             {
+                 context.Response.StatusCode = 400;
+diff --git a/src/api/FastFrame.WebHost/Program.cs b/src/api/FastFrame.WebHost/Program.cs
+index 441e28b..2102482 100644
+--- a/src/api/FastFrame.WebHost/Program.cs
++++ b/src/api/FastFrame.WebHost/Program.cs
+@@ -1,6 +1,7 @@
+ ﻿global using AspectCore.Extensions.DependencyInjection;
+ using FastFrame.Application;
+ using FastFrame.Application.ExcelExport;
++using FastFrame.Application.Validation;
+ using FastFrame.Entity;
+ using FastFrame.Infrastructure;
+ using FastFrame.Infrastructure.Cache;
+@@ -173,6 +174,7 @@ services
+     .AddScoped<IMetadataProvider, ReflectionMetadataProvider>() /*[phase2-m2]*/
+     .AddScoped<IMetadataOverlayProvider, DbMetadataProvider>() /*[phase2-m2]*/
+     .AddScoped<IMetadataResolver, MetadataResolver>() /*[phase2-m2]*/
++    .AddScoped<IRuleEngine, RuleEngine>() /*[phase2-m3]*/
+     .AddTransient<IApplicationInitialLifetime, ApplicationInitialProvider>()
+     .AddScoped<IResourceProvider, LocalResourceProvider>()
+     .AddSingleton<IModuleDesProvider>(s => new XmlModuleDesProvider(AppDomain.CurrentDomain.BaseDirectory))

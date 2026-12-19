@@ -50,5 +50,25 @@ namespace FastFrame.Infrastructure.Module
         /// </summary>
         public bool HaveCheck { get; set; }
         public bool HaveNumber { get; set; }
+
+        /// <summary>
+        /// 元数据版本(内容哈希，前16位)
+        /// </summary>
+        public string Version { get; set; }
+
+        /// <summary>
+        /// 结构修订号
+        /// </summary>
+        public int? SchemaRevision { get; set; }
+
+        /// <summary>
+        /// 租户ID(根租户为null)
+        /// </summary>
+        public string Tenant_Id { get; set; }
+
+        /// <summary>
+        /// 是否允许Excel导入
+        /// </summary>
+        public bool AllowImport { get; set; }
     }
 }

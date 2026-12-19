@@ -80,7 +80,37 @@ namespace FastFrame.Infrastructure.Module
         /// <summary>
         /// 是否主要字段
         /// </summary>
-        public bool IsLink { get; set; } 
+        public bool IsLink { get; set; }
+
+        /// <summary>
+        /// 数据类型(与Type等价的显式声明，供控件注册表使用)
+        /// </summary>
+        public string DataType { get; set; }
+
+        /// <summary>
+        /// 控件标识
+        /// </summary>
+        public string Widget { get; set; }
+
+        /// <summary>
+        /// 控件参数
+        /// </summary>
+        public Dictionary<string, object> Props { get; set; }
+
+        /// <summary>
+        /// 排序值
+        /// </summary>
+        public int? OrderVal { get; set; }
+
+        /// <summary>
+        /// 权限标识
+        /// </summary>
+        public string Permission { get; set; }
+
+        /// <summary>
+        /// 扩展信息
+        /// </summary>
+        public Dictionary<string, object> Ext { get; set; }
     }
 
 

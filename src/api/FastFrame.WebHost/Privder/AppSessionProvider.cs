@@ -61,6 +61,9 @@ namespace FastFrame.WebHost.Privder
             {
                 Expires = new DateTimeOffset(DateTime.Now.AddDays(1)),
                 HttpOnly = true,
+                /*内网HTTP部署下不能强制Secure，否则Cookie会被丢弃*/
+                Secure = httpContextAccessor.HttpContext.Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
                 //Domain = ".localhost",
                 Path = "/",
             });
@@ -70,7 +73,13 @@ namespace FastFrame.WebHost.Privder
         {
             if (CurrUser != null)
             {
-                httpContextAccessor.HttpContext.Response.Cookies.Delete(ConstValuePool.Token_Name);
+                httpContextAccessor.HttpContext.Response.Cookies.Delete(ConstValuePool.Token_Name, new CookieOptions()
+                {
+                    Secure = httpContextAccessor.HttpContext.Request.IsHttps,
+                    SameSite = SameSiteMode.Lax,
+                    Path = "/",
+                });
+                memoryCache.Remove(MakeIdentityCacheKey(CurrUser.ToKen));
                 httpContextAccessor.HttpContext.RequestServices.GetService<IIdentityManager>().SetTokenFailure(CurrUser.ToKen);
             }
         }
@@ -89,9 +98,17 @@ namespace FastFrame.WebHost.Privder
                 identity = headerValue.First();
             if (identity.IsNullOrWhiteSpace() && request.Cookies.TryGetValue(ConstValuePool.Token_Name, out var cookieValue))
                 identity = cookieValue;
-            if (identity.IsNullOrWhiteSpace() && request.Query.TryGetValue(ConstValuePool.Token_Name, out var queryValue))
-                identity = queryValue.First();
             return identity;
+        }
+
+        /// <summary>
+        /// 令牌校验通过结果的进程内缓存时长
+        /// </summary>
+        private static readonly TimeSpan IdentityCacheExpiration = TimeSpan.FromSeconds(30);
+
+        private string MakeIdentityCacheKey(string token)
+        {
+            return $"identity_ok:{token}:{GetIPAddress()}";
         }
 
         /// <summary>
@@ -110,8 +127,17 @@ namespace FastFrame.WebHost.Privder
             {
                 var curr = identity.FromBase64().ToObject<CurrUser>();
                 if (curr != null)
-                    if (await httpContextAccessor.HttpContext.RequestServices.GetService<IIdentityManager>().ExistsTokenAsync(curr.ToKen, GetIPAddress()))
+                {
+                    /*令牌校验结果做30秒进程内缓存，避免每个请求查一次库*/
+                    var cache_key = MakeIdentityCacheKey(curr.ToKen);
+                    if (memoryCache.TryGetValue(cache_key, out _))
                         CurrUser = curr;
+                    else if (await httpContextAccessor.HttpContext.RequestServices.GetService<IIdentityManager>().ExistsTokenAsync(curr.ToKen, GetIPAddress()))
+                    {
+                        memoryCache.Set(cache_key, true, IdentityCacheExpiration);
+                        CurrUser = curr;
+                    }
+                }
             }
 
             var host = GetHost();

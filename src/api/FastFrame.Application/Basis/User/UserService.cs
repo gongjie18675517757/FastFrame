@@ -79,6 +79,8 @@ namespace FastFrame.Application.Basis
 
             var dept_dic = await loader.GetService<DeptMemberService>().GetDeptViewModelsByUserIds(dto.Id);
             dto.Depts = dept_dic.SelectMany(v => v.Value);
+
+            ClearSensitive(dto);
         }
 
         protected override async Task OnGetListing(IEnumerable<UserDto> dtos)
@@ -93,12 +95,23 @@ namespace FastFrame.Application.Basis
             {
                 item.Roles = role_dic.TryGetValueOrDefault(item.Id);
                 item.Depts = dept_dic.TryGetValueOrDefault(item.Id);
+                ClearSensitive(item);
             }
+        }
+
+        /// <summary>
+        /// 清除不允许返回给客户端的敏感字段
+        /// </summary>
+        /// <param name="dto"></param>
+        private static void ClearSensitive(UserDto dto)
+        {
+            dto.Password = null;
         }
 
         protected override Task OnBeforeUpdate(User before, UserDto after)
         {
-            if (before.Password != after.Password)
+            /*出口已置空密码，只有客户端显式传入新密码时才重置*/
+            if (!string.IsNullOrEmpty(after.Password) && before.Password != after.Password)
             {
                 before.Password = after.Password;
                 before.GeneratePassword();
@@ -107,6 +120,18 @@ namespace FastFrame.Application.Basis
             }
 
             return base.OnBeforeUpdate(before, after);
+        }
+
+        protected override void OnAfterUpdateMap(User entity, User prev, UserDto input)
+        {
+            base.OnAfterUpdateMap(entity, prev, input);
+
+            /*映射会无条件覆盖同类型属性：未传密码( null/空串 )时用库中原值回写，避免口令被清空*/
+            if (string.IsNullOrEmpty(input.Password))
+            {
+                entity.Password = prev.Password;
+                input.Password = null;
+            }
         }
 
         protected override IQueryable<UserDto> GetListQueryableing(IQueryable<UserDto> query, IPagination<UserDto> pageInfo)

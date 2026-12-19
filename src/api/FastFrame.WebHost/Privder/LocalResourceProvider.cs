@@ -74,7 +74,8 @@ namespace FastFrame.WebHost.Privder
         /// <returns></returns>
         public async Task<string> WriteAsync(Stream stream, string input_file_name, string content_type)
         {
-            var store_file_name = input_file_name;
+            /*文件名来自客户端，只取文件名部分，防止目录穿越*/
+            var store_file_name = Path.GetFileName(input_file_name);
             store_file_name = store_file_name.CheckIsNullOrWhiteSpace(Path.GetRandomFileName());
             var file_extension = Path.GetExtension(store_file_name);
             file_extension = file_extension.CheckIsNullOrWhiteSpace(".obj");
@@ -98,6 +99,11 @@ namespace FastFrame.WebHost.Privder
             var file_full_path = IResourceProvider.GetRuntimeDirectory(Path.Combine(base_path, file_relativelyPath));
 
             var file_info = new FileInfo(file_full_path);
+
+            /*最终路径必须在基础目录内*/
+            var base_absolute_path = new DirectoryInfo(IResourceProvider.GetRuntimeDirectory(base_path)).FullName;
+            if (!file_info.FullName.StartsWith(base_absolute_path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new MsgException("文件名不合法");
 
             if (!file_info.Directory.Exists)
                 file_info.Directory.Create();

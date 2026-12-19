@@ -30,14 +30,13 @@
         @click:close="hanldeRemoveSelected(r, rIndex)"
         label
         close
-        small
+        size="small"
         color="p"
-        text-color="#fff"
         style="margin:2px;"
         >{{ r.Value }}</v-chip
       >
       <v-divider></v-divider>
-      <v-list dense>
+      <v-list density="compact">
         <v-list-item
           v-for="(r, rIndex) in list"
           :key="r.Key"
@@ -51,8 +50,8 @@
     </v-card-text>
     <v-card-actions>
       <v-btn
-        text
-        small
+        variant="text"
+        size="small"
         color="p"
         v-if="CheckerEnum && hasSelectEnum.includes(CheckerEnum)"
         @click="CheckerEnum = null"
@@ -61,8 +60,8 @@
       </v-btn>
       <v-spacer></v-spacer>
       <v-btn
-        text
-        small
+        variant="text"
+        size="small"
         color="p"
         @click="addEvent"
         :disabled="

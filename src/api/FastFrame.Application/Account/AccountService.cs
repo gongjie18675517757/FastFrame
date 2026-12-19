@@ -72,7 +72,8 @@ namespace FastFrame.Application.Account
                 input.Email,
                 input.HandIcon_Id,
             }.MapSet(user);
-            if (input.Password != user.Password)
+            /*未传密码时不能进入重置分支，否则会把口令重置为空口令哈希*/
+            if (!string.IsNullOrEmpty(input.Password) && input.Password != user.Password)
             {
                 user.Password = input.Password;
                 user.GeneratePassword();

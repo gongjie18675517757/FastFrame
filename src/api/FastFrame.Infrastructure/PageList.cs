@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using System;
 using System.Collections.Generic;
 
 
@@ -38,6 +39,11 @@ namespace FastFrame.Infrastructure
     /// </summary>
     public class Pagination : IPagination
     {
+        /// <summary>
+        /// 每页数量的上限
+        /// </summary>
+        public const int MaxPageSize = 200;
+
         private int _pageIndex = 1;
         private int _pageSize = 10;
 
@@ -49,7 +55,7 @@ namespace FastFrame.Infrastructure
         /// <summary>
         /// 每页数量
         /// </summary>
-        public int PageSize { get => _pageSize < 0 ? 10 : _pageSize; set => _pageSize = value; }
+        public int PageSize { get => _pageSize <= 0 ? 10 : Math.Min(_pageSize, MaxPageSize); set => _pageSize = value; }
 
         /// <summary>
         /// 模糊条件

@@ -3,7 +3,7 @@
     <v-img
       :src="icon || item.icon"
       :lazy-src="icon || item.icon"
-      class="white--text align-end"
+      class="text-white align-end"
       gradient="to bottom, rgba(0,0,0,.1), rgba(0,0,0,.5)"
       height="150px"
       max-width="100%"
@@ -11,7 +11,7 @@
       @dblclick="handleDbClick"
       :style="{cursor:item.IsFolder || 1 ?'pointer':''}"
     >
-      <v-card-title v-text="item.Name"></v-card-title>
+      <v-card-title>{{ item.Name }}</v-card-title>
     </v-img>
     <v-divider></v-divider>
     <v-card-actions class="grid-item">

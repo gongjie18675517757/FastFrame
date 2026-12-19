@@ -132,10 +132,10 @@ namespace FastFrame.Database
                             propertyBuilder.HasMaxLength(200);
                         }
 
-                        /*长度超过4000时，改为不限长*/
+                        /*长度超过4000时，改为不限长(长文本类型)，不能改列名*/
                         if (propertyBuilder.Metadata.GetMaxLength() >= 4000)
                         {
-                            propertyBuilder.HasColumnName("nvarchar(max)");
+                            propertyBuilder.HasColumnType("longtext");
                         }
                     }
                 }

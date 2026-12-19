@@ -1,29 +1,29 @@
 <template>
-  <v-card tile :loading="loading">
-    <v-toolbar dense flat color="transparent" height="30px">
+  <v-card rounded="0" :loading="loading">
+    <v-toolbar density="compact" flat color="transparent" height="30px">
       <v-toolbar-title>{{ title }}</v-toolbar-title>
-      <v-btn small text color="primary" v-if="canEdit" @click="upload">
+      <v-btn size="small" variant="text" color="primary" v-if="canEdit" @click="upload">
         上传
       </v-btn>
       <v-spacer></v-spacer>
       <v-menu offset-y>
-        <template v-slot:activator="{ on }">
-          <v-btn v-on="on" title="设置" small icon>
+        <template v-slot:activator="{ props: activatorProps }">
+          <v-btn v-bind="activatorProps" title="设置" size="small" icon>
             <v-icon>more_vert</v-icon>
           </v-btn>
         </template>
-        <v-list dense>
+        <v-list density="compact">
           <v-list-item @click="view = 'grid'">
-            <v-list-item-action>
+            <template #prepend>
               <v-icon>view_headline</v-icon>
-            </v-list-item-action>
-            <v-list-item-content>详细模式</v-list-item-content>
+            </template>
+            详细模式
           </v-list-item>
           <v-list-item @click="view = 'list'">
-            <v-list-item-action>
+            <template #prepend>
               <v-icon>view_list</v-icon>
-            </v-list-item-action>
-            <v-list-item-content>列表模式</v-list-item-content>
+            </template>
+            列表模式
           </v-list-item>
         </v-list>
       </v-menu>
@@ -55,9 +55,8 @@
           </v-col>
         </v-row>
 
-        <v-layout column v-else>
-          <v-list dense class="transparent" width="800px">
-            <v-list-item-group v-model="currItem">
+        <v-row class="flex-column" v-else>
+          <v-list density="compact" class="transparent" width="800px">
               <ListItem
                 v-for="item in rows"
                 :key="item.Id"
@@ -71,9 +70,9 @@
                 @preview="handlePreview"
                 :readonly="!canEdit"
               />
-            </v-list-item-group>
+            
           </v-list>
-        </v-layout>
+        </v-row>
       </v-container>
       <v-container fluid style="height: 100%" v-else-if="canEdit">
         <v-row align="center" justify="center" style="height: 100%">
@@ -85,6 +84,8 @@
 </template>
 
 <script>
+/* eslint-disable vue/no-mutating-props */
+import h from "@/utils/render";
 import { getDownLoadPath, getThumbnailPath } from "../../config";
 import { upload } from "../../utils";
 import GridItem from "./GridItem.vue";
@@ -137,7 +138,7 @@ export default {
     handlePreview({ Id, Name }) {
       let src = getDownLoadPath(Id, Name);
       this.$message.dialog({
-        render(h) {
+        render() {
           let img = h("v-img", {
             props: {
               "lazy-src": src,
@@ -151,27 +152,7 @@ export default {
             },
           });
 
-          return h(
-            "v-layout",
-            {
-              props: {
-                "grid-list-xl": true,
-                fluid: true,
-                app: true,
-                "align-center": true,
-                "justify-center": true,
-              },
-            },
-            [
-              h(
-                "v-flex",
-                {
-                  xs12: true,
-                },
-                [img]
-              ),
-            ]
-          );
+          return h("v-row", { props: { "align-center": true, "justify-center": true } }, [h("v-col", { props: { cols: 12 } }, [img])]);
         },
       });
     },

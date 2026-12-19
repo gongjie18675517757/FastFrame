@@ -9,6 +9,10 @@ namespace FastFrame.Application.ExcelExport
 {
     public class ExcelExportProvider(IModuleExportProvider moduleExportProvider, IEnumItemProvider enumItemService) : IExcelExportProvider
     {
+        /// <summary>
+        /// 单次导出的最大行数
+        /// </summary>
+        private const int MaxExportRows = 50000;
 
         /// <summary>
         /// 生成要导出的列
@@ -103,7 +107,7 @@ namespace FastFrame.Application.ExcelExport
             using var package = new ExcelPackage();
             var sh = package.Workbook.Worksheets.Add("sheet1");
 
-            int rIndex = 1, cIndex = 1;
+            int rIndex = 1, cIndex = 1, dataRowCount = 0;
             await foreach (var column in columns)
             {
                 sh.Cells[rIndex, cIndex++].Value = column.Title;
@@ -115,6 +119,10 @@ namespace FastFrame.Application.ExcelExport
 
                 foreach (var row in pageList.Data)
                 {
+                    /*超过上限直接报错，不返回半成品文件*/
+                    if (++dataRowCount > MaxExportRows)
+                        throw new MsgException($"导出数据超过 {MaxExportRows} 行，请缩小筛选范围后重试");
+
                     rIndex++;
                     cIndex = 1;
                     await foreach (var column in columns)

@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-toolbar flat dense color="transparent">
+    <v-toolbar flat density="compact" color="transparent">
       <v-toolbar-title>
         <h4>项目</h4>
       </v-toolbar-title>
@@ -13,25 +13,27 @@
     <v-card-text class="pa-0">
       <template>
         <v-data-table :headers="headers" :items="projects" hide-default-footer class="elevation-0">
-          <template slot="items" slot-scope="props">
+          <template #item="{ item }">
+          <tr>
             <td>
               <v-avatar size="36px">
-                <img :src="props.item.avatar" :alt="props.item.username" />
+                <img :src="item.avatar" :alt="item.username" />
               </v-avatar>
             </td>
-            <td>{{ props.item.name }}</td>
-            <td class="text-xs-left">{{ props.item.deadline }}</td>
-            <td class="text-xs-left">
-              <v-progress-linear :value="props.item.progress" height="5" :color="props.item.color"></v-progress-linear>
+            <td>{{ item.name }}</td>
+            <td class="text-left">{{ item.deadline }}</td>
+            <td class="text-left">
+              <v-progress-linear :model-value="item.progress" height="5" :color="item.color"></v-progress-linear>
             </td>
-            <td class="text-xs-right">
-              <v-btn text icon color="grey">
+            <td class="text-right">
+              <v-btn variant="text" icon color="grey">
                 <v-icon>edit</v-icon>
               </v-btn>
-              <v-btn text icon color="grey">
+              <v-btn variant="text" icon color="grey">
                 <v-icon>delete</v-icon>
               </v-btn>
             </td>
+          </tr>
           </template>
         </v-data-table>
       </template>
@@ -47,19 +49,19 @@ export default {
     return {
       headers: [
         {
-          text: "",
+          title: "",
           align: "center",
           sortable: false,
-          value: "avatar"
+          key: "avatar"
         },
         {
-          text: "名称",
+          title: "名称",
           align: "left",
-          value: "name"
+          key: "name"
         },
-        { text: "时间", value: "deadline" },
-        { text: "进度", value: "progress" },
-        { text: "操作", value: "action", align: "right" }
+        { title: "时间", key: "deadline" },
+        { title: "进度", key: "progress" },
+        { title: "操作", key: "action", align: "right" }
       ]
     };
   },

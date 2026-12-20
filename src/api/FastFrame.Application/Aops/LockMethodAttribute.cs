@@ -1,4 +1,5 @@
 ﻿using AspectCore.DynamicProxy;
+using FastFrame.Infrastructure;
 using FastFrame.Infrastructure.Lock;
 using System.Linq;
 using System.Threading.Tasks;
@@ -75,11 +76,8 @@ namespace FastFrame.Application
 #if DEBUG
                 logger.LogDebug($"未持有锁:{resource}");
 #endif
-            }
-
-            if (context.IsAsync())
-            {
-                context.ReturnValue = Task.CompletedTask;
+                /*未获锁不应静默返回成功，直接给出可识别的业务提示*/
+                throw new MsgException("操作正在进行中，请稍后重试");
             }
 
 #if DEBUG

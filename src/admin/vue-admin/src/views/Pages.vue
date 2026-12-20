@@ -1,6 +1,6 @@
 <template  >
-  <v-flex>
-    <v-tabs height="35px" :value="curr">
+  <v-col>
+    <v-tabs height="35px" :model-value="curr">
       <v-tab
         v-for="page in $store.state.pages"
         :key="page.fullPath"
@@ -22,7 +22,7 @@
       v-for="page in $store.state.pages"
       :key="`${page.key}`"
       v-show="page.fullPath==$store.state.currPageFullPath"
-      :is="page.component"
+      :is="resolvePageComponent(page.component)"
       v-bind="page.pars"
       isTab
       style="height:calc(100vh - 125px);overflow: hide;padding: 12px;"
@@ -30,7 +30,7 @@
       @close="closePage(page)"
     />
     <v-menu v-model="showMenu" :position-x="x" :position-y="y" absolute offset-y>
-      <v-list dense>
+      <v-list density="compact">
         <v-list-item
           v-for="(item, index) in items.filter(v=>v.visible)"
           :key="index"
@@ -40,10 +40,13 @@
         </v-list-item>
       </v-list>
     </v-menu>
-  </v-flex>
+  </v-col>
 </template>
 
 <script>
+import { defineAsyncComponent, markRaw } from "vue";
+
+const pageComponentCache = new WeakMap();
 export default {
   data() {
     return {
@@ -119,6 +122,15 @@ export default {
     }
   },
   methods: {
+    resolvePageComponent(component) {
+      if (typeof component !== "function") {
+        return component;
+      }
+      if (!pageComponentCache.has(component)) {
+        pageComponentCache.set(component, markRaw(defineAsyncComponent(component)));
+      }
+      return pageComponentCache.get(component);
+    },
     handleClick(page) {
       if (this.$store.state.currPageFullPath == page.fullPath) return;
       this.$router.push(page.fullPath);

@@ -6,6 +6,7 @@ import rules from './rules'
 import store from './store'
 
 const moduleStruts = {}
+const moduleVersions = {}
 const cache_dic = {
   hasNumberModules: {
     is_init: false,
@@ -60,17 +61,35 @@ export async function getHasNumberModules() {
 
 /**
  * 获取模块结构
+ * 缓存键为 name@version；拿不到版本或请求失败时回退旧逻辑(按 name 缓存)
  * @param {*} name
  */
 export async function getModuleStrut(name = '') {
   name = name.toLowerCase()
   let localLock = await lock(name)
   try {
-    if (!moduleStruts[name]) {
-      moduleStruts[name] = await $http.get(`/api/common/moduleStruts/${name}`)
+    const version = moduleVersions[name]
+    const cacheKey = version ? `${name}@${version}` : name
+    if (!moduleStruts[cacheKey]) {
+      try {
+        const res = await $http.get(`/api/common/moduleStruts/${name}`)
+        if (res && res.Version) {
+          moduleVersions[name] = res.Version
+          moduleStruts[`${name}@${res.Version}`] = res
+        } else {
+          /*后端未启用版本化(或无版本字段)时沿用旧缓存键*/
+          moduleStruts[name] = res
+        }
+        return res
+      } catch (e) {
+        /*请求失败时回退到已缓存的旧对象，避免页面白屏*/
+        if (moduleStruts[name]) 
+          return moduleStruts[name]
+        throw e
+      }
     }
 
-    return moduleStruts[name]
+    return moduleStruts[cacheKey]
   } finally {
     localLock.freed()
   }

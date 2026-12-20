@@ -1,8 +1,11 @@
 ﻿using FastFrame.Infrastructure;
+using FastFrame.Infrastructure.Identity;
 using FastFrame.Infrastructure.Resource;
 using FastFrame.WebHost.Middleware;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -16,10 +19,16 @@ namespace FastFrame.WebHost.Privder
     public class LocalResourceProvider : IResourceProvider
     {
         private readonly IOptionsMonitor<ResourceOption> option;
+        private readonly ITenantContext tenantContext;
+        private readonly bool tenantNamespaceEnabled;
 
-        public LocalResourceProvider(IOptionsMonitor<ResourceOption> option)
+        public LocalResourceProvider(IOptionsMonitor<ResourceOption> option,
+                                     ITenantContext tenantContext,
+                                     IConfiguration configuration)
         {
             this.option = option;
+            this.tenantContext = tenantContext;
+            tenantNamespaceEnabled = string.Equals(configuration?["Feature:TenantNamespace"], "true", StringComparison.OrdinalIgnoreCase);
         }
 
 
@@ -32,8 +41,26 @@ namespace FastFrame.WebHost.Privder
         public async Task<IResourceReader> ReadAsync(string relativelyPath)
         {
             await Task.CompletedTask;
-            var path = GetFilePath(relativelyPath);
+            var path = GetReadFilePath(relativelyPath);
             return new LocalResourceReader(path, relativelyPath);
+        }
+
+        /// <summary>
+        /// 读取路径双探：先新路径(带租户段)，不存在再回退旧路径(保证存量文件可读)
+        /// </summary>
+        private string GetReadFilePath(string relativelyPath)
+        {
+            var tenantId = tenantContext?.TenantId;
+            if (!tenantId.IsNullOrWhiteSpace() &&
+                !relativelyPath.IsNullOrWhiteSpace() &&
+                !relativelyPath.Replace("\\", "/").StartsWith($"{tenantId}/", StringComparison.OrdinalIgnoreCase))
+            {
+                var prefixedPath = GetFilePath(Path.Combine(tenantId, relativelyPath));
+                if (File.Exists(prefixedPath))
+                    return prefixedPath;
+            }
+
+            return GetFilePath(relativelyPath);
         }
 
         /// <summary>
@@ -42,13 +69,20 @@ namespace FastFrame.WebHost.Privder
         /// <returns></returns>
         public string MakeDirectoryAsRelativelyPath()
         {
-            /*目录的相对路径*/
-            var dir_relativelyPath = Path.Combine($"{DateTime.Now.Year}",
-                                              $"{DateTime.Now.Month}",
-                                              $"{DateTime.Now.Day}",
-                                              IdGenerate.NetLongId().ToString());
+            var parts = new List<string>();
 
-            return dir_relativelyPath;
+            /*租户命名空间：开关关闭时落旧路径*/
+            var tenantId = tenantContext?.TenantId;
+            if (tenantNamespaceEnabled && !tenantId.IsNullOrWhiteSpace())
+                parts.Add(tenantId);
+
+            /*目录的相对路径*/
+            parts.Add($"{DateTime.Now.Year}");
+            parts.Add($"{DateTime.Now.Month}");
+            parts.Add($"{DateTime.Now.Day}");
+            parts.Add(IdGenerate.NetLongId().ToString());
+
+            return Path.Combine(parts.ToArray());
         }
 
         /// <summary>
@@ -74,7 +108,8 @@ namespace FastFrame.WebHost.Privder
         /// <returns></returns>
         public async Task<string> WriteAsync(Stream stream, string input_file_name, string content_type)
         {
-            var store_file_name = input_file_name;
+            /*文件名来自客户端，只取文件名部分，防止目录穿越*/
+            var store_file_name = Path.GetFileName(input_file_name);
             store_file_name = store_file_name.CheckIsNullOrWhiteSpace(Path.GetRandomFileName());
             var file_extension = Path.GetExtension(store_file_name);
             file_extension = file_extension.CheckIsNullOrWhiteSpace(".obj");
@@ -98,6 +133,11 @@ namespace FastFrame.WebHost.Privder
             var file_full_path = IResourceProvider.GetRuntimeDirectory(Path.Combine(base_path, file_relativelyPath));
 
             var file_info = new FileInfo(file_full_path);
+
+            /*最终路径必须在基础目录内*/
+            var base_absolute_path = new DirectoryInfo(IResourceProvider.GetRuntimeDirectory(base_path)).FullName;
+            if (!file_info.FullName.StartsWith(base_absolute_path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new MsgException("文件名不合法");
 
             if (!file_info.Directory.Exists)
                 file_info.Directory.Create();

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 
@@ -43,14 +44,18 @@ namespace FastFrame.WebHost.Privder
                 logger.LogError(ex, "注册类型管理失败！");
             }
 
-            /*数据库迁移*/
+            /*数据库迁移：只做只读检查，迁移由部署流程执行，应用启动不执行DDL*/
             try
             {
-                await serviceProvider.GetService<DataBase>().Database.MigrateAsync();
+                var pending_migrations = (await serviceProvider.GetService<DataBase>().Database.GetPendingMigrationsAsync()).ToArray();
+                if (pending_migrations.Length > 0)
+                    logger.LogWarning("检测到 {Count} 个未应用迁移，需由部署流程执行：{Migrations}",
+                        pending_migrations.Length,
+                        string.Join(",", pending_migrations));
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "数据库迁移失败！");
+                logger.LogError(ex, "检查未应用迁移失败！");
             }
 
             /*缓存多租户信息*/

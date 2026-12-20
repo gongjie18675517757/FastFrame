@@ -1,34 +1,34 @@
 <template>
-  <v-layout justify-center app class="form">
-    <v-flex xs12 sm10 md8>
+  <v-row justify-center class="form">
+    <v-col cols="12" sm="10" md="8">
       <v-card>
-        <v-toolbar flat dense color="transparent">
+        <v-toolbar flat density="compact" color="transparent">
           <v-toolbar-title>个人中心</v-toolbar-title>
           <v-spacer></v-spacer>
         </v-toolbar>
         <v-divider></v-divider>
         <v-form ref="form">
           <v-card-text>
-            <v-subheader class="subheader">头像</v-subheader>
-            <v-flex
-              xs12
-              sm6
-              md8
+            <v-list-subheader class="subheader">头像</v-list-subheader>
+            <v-col
+              cols="12"
+              sm="6"
+              md="8"
               align-center
               justify-center
               layout
-              text-xs-center
+              text-center
             >
               <v-avatar
                 size="100"
-                color="grey lighten-4"
+                color="grey-lighten-4"
                 @click="uploadImg"
                 class="handIcon"
                 title="更换"
               >
                 <img :src="handIcon" alt="avatar" />
               </v-avatar>
-            </v-flex>
+            </v-col>
             <v-text-field
               v-model="form.Account"
               label="帐号"
@@ -62,25 +62,25 @@
             ></v-text-field>
             <v-divider class="mt-5"></v-divider>
             <v-card-actions>
-              <!-- <v-btn text>取消</v-btn> -->
+              <!-- <v-btn variant="text">取消</v-btn> -->
               <v-spacer></v-spacer>
               <!-- <v-slide-x-reverse-transition>
             <v-tooltip v-if="formHasErrors" left>
-              <v-btn slot="activator" icon class="my-0" @click="resetForm">
+              <v-btn icon class="my-0" @click="resetForm">
                 <v-icon>refresh</v-icon>
               </v-btn>
               <span>Refresh form</span>
             </v-tooltip>
               </v-slide-x-reverse-transition>-->
-              <v-btn color="primary" text @click="submit" :loading="submiting"
+              <v-btn color="primary" variant="text" @click="submit" :loading="submiting"
                 >保存</v-btn
               >
             </v-card-actions>
           </v-card-text>
         </v-form>
       </v-card>
-    </v-flex>
-  </v-layout>
+    </v-col>
+  </v-row>
 </template>
 
 <script>

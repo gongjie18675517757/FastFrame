@@ -1,8 +1,10 @@
-﻿using FastFrame.Infrastructure;
+﻿using FastFrame.Application.Validation;
+using FastFrame.Infrastructure;
 using FastFrame.Infrastructure.Module;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -36,6 +38,16 @@ namespace FastFrame.WebHost.Middleware
                     Code = -2
                 });
             }
+            catch (ValidationException ex)
+            {
+                context.Response.StatusCode = 400;
+                await context.Response.WriteJsonAsync(new
+                {
+                    ex.Message,
+                    Code = -3,
+                    Errors = ex.Errors.Select(v => new { v.Field, v.Message })
+                });
+            }
             catch (MsgException ex)
             {
                 context.Response.StatusCode = 400;
@@ -58,24 +70,12 @@ namespace FastFrame.WebHost.Middleware
             catch (Exception ex)
             {
                 context.Response.StatusCode = 500;
-
-#if DEBUG
                 await context.Response.WriteJsonAsync(new
                 {
                     Message = "出现了点小问题啦。。请联系管理员。。",
                     Code = -1,
                     log_id
                 });
-
-#else
-                await context.Response.WriteJsonAsync(new
-                {
-                    ex.Message,
-                    ex.StackTrace,
-                    Code = -1,
-                    log_id
-                });
-#endif
                 logger.LogError(ex, $"log_id:{log_id},{ex.Message}");
             }
         }

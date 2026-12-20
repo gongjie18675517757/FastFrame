@@ -1,6 +1,6 @@
 <template>
   <div class="v-text-field">
-    <v-input dense :disabled="disabled" :error-messages="errorMessages">
+    <v-input density="compact" :disabled="disabled" :error-messages="errorMessages">
       <template #default>
         <v-menu
           :close-on-content-click="false"
@@ -9,9 +9,9 @@
           offset-y
           max-width="300px"
         >
-          <template v-slot:activator="{ on }">
+          <template v-slot:activator="{ props: activatorProps }">
             <div
-              v-on="on"
+              v-bind="activatorProps"
               style="align-items: center; width: 100%; display: flex"
             >
               <input
@@ -21,11 +21,11 @@
                 @blur="handleBlur"
                 @input="handleSearchChange"
               />
-              <v-icon small>search</v-icon>
+              <v-icon size="small">search</v-icon>
             </div>
           </template>
           <v-card v-if="menuVisible">
-            <v-toolbar dense flat>
+            <v-toolbar density="compact" flat>
               <v-toolbar-title> 请选择: </v-toolbar-title>
             </v-toolbar>
             <v-card-text style="padding: 0px">
@@ -39,7 +39,7 @@
           </v-card>
           <v-card-actions>
             <v-spacer></v-spacer>
-            <v-btn color="primary" text :disabled="!temp_value" @click="success"
+            <v-btn color="primary" variant="text" :disabled="!temp_value" @click="success"
               >确认
             </v-btn>
           </v-card-actions>

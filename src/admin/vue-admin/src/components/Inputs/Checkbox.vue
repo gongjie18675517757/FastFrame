@@ -1,6 +1,6 @@
 <template>
   <v-input
-    dense
+    density="compact"
     class="v-input__slot_checkbox_container v-text-field"
     style="margin-top: 0px"
     :disabled="disabled"
@@ -8,16 +8,16 @@
     <template #default>
       <slot>
         <v-radio-group
-          :value="value"
-          @change="change"
+          :model-value="value"
+          @update:model-value="change"
           :disabled="disabled"
           hide-details
-          dense
+          density="compact"
           row
         >
-          <v-radio dense label="是" :value="true"></v-radio>
-          <v-radio dense label="否" :value="false"></v-radio>
-          <v-radio dense label="待定" :value="null"></v-radio>
+          <v-radio density="compact" label="是" :value="true"></v-radio>
+          <v-radio density="compact" label="否" :value="false"></v-radio>
+          <v-radio density="compact" label="待定" :value="null"></v-radio>
         </v-radio-group>
       </slot>
     </template>
@@ -43,6 +43,7 @@ export default {
   },
   methods: {
     change(val) { 
+      this.$emit("update:modelValue", val);
       this.$emit("change", val);
       this.$emit("input", val);
     },

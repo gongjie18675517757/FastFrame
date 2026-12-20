@@ -23,8 +23,18 @@ namespace FastFrame.Infrastructure.RSAOperate
 
         private void Init(RSAConfig rSAConfig)
         {
-            var privateKey = File.ReadAllText(IResourceProvider.GetRuntimeDirectory(rSAConfig.PrivateKeyFileName));
-            PublicKey = File.ReadAllText(IResourceProvider.GetRuntimeDirectory(rSAConfig.PublicKeyFileName));
+            if (rSAConfig.PrivateKeyFileName.IsNullOrWhiteSpace())
+                throw new InvalidOperationException("rsaConfig:privateKeyFileName 未配置，请由部署侧注入私钥路径");
+
+            var private_key_path = IResourceProvider.GetRuntimeDirectory(rSAConfig.PrivateKeyFileName);
+            var public_key_path = IResourceProvider.GetRuntimeDirectory(rSAConfig.PublicKeyFileName);
+            if (!File.Exists(private_key_path))
+                throw new InvalidOperationException($"未找到RSA私钥文件:{private_key_path}，请检查rsaConfig:privateKeyFileName配置");
+            if (!File.Exists(public_key_path))
+                throw new InvalidOperationException($"未找到RSA公钥文件:{public_key_path}，请检查rsaConfig:publicKeyFileName配置");
+
+            var privateKey = File.ReadAllText(private_key_path);
+            PublicKey = File.ReadAllText(public_key_path);
 
             rsa?.Dispose();
             rsa = new RSAHelper(RSAType.RSA2, Encoding.UTF8, privateKey, PublicKey);

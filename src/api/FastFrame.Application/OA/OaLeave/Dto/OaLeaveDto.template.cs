@@ -158,23 +158,6 @@ namespace FastFrame.Application.OA
 		/// <summary>
 		/// 请假天数 
 		/// </summary>
-		[Required()]
-		public ValueRange<int> Days
-		{
-			get
-			{
-				return new ValueRange<int>(BeginDays,EndDays);
-			}
-			set
-			{
-				BeginDays=value.BeginValue;
-				EndDays=value.EndValue;
-			}
-		}
-		
-		/// <summary>
-		/// 请假天数 
-		/// </summary>
 		public Decimal? Days {get;set;}
 		
 		/// <summary>

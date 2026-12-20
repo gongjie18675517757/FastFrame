@@ -1,13 +1,17 @@
 <template>
   <div class="about-container">
-    <h1>关于我们</h1>
-    <p>欢迎来到我们的网站！</p>
+   
+    <PrintDesigner />
   </div>
 </template>
+
 <script>
+import PrintDesigner from '@/components/prints/PrintDesigner.vue'
+
 export default {
   name: 'About',
-  components: { 
+  components: {
+    PrintDesigner
   }
 };
 </script>
